@@ -294,6 +294,139 @@ impl CleanupProvider for PublikProvider {
     }
 }
 
+// ── Speech to text: POST /audio/transcriptions ──────────────────────────────
+
+/// The hosted speech model. The gateway bills it by the minute of audio, on the
+/// length the model reports ($0.006 a minute). Measured on the real gateway
+/// (2026-11-28): `gpt-4o-mini-transcribe` reports no length, so the gateway
+/// bills it on the file size, and a WAV is then billed for ten times its length.
+pub const DEFAULT_TRANSCRIBE_MODEL: &str = "whisper-1";
+
+/// The gateway refuses a request body over 4.4 MB. 16 kHz mono 16-bit WAV is
+/// 32,000 bytes a second, so one request carries at most 120 seconds (3.84 MB).
+/// A longer dictation goes up in parts.
+pub const MAX_PART_SAMPLES: usize = 120 * 16_000;
+/// A part ends at the quietest moment of its last 15 seconds, so a cut does not
+/// fall inside a word.
+const CUT_SEARCH_SAMPLES: usize = 15 * 16_000;
+/// The length of the window whose loudness is measured (0.2 seconds).
+const CUT_FRAME_SAMPLES: usize = 3_200;
+
+/// Where to cut `pcm` so that no part is longer than `max` samples: the sample
+/// index where each part ends (the last one is `pcm.len()`).
+pub fn part_ends(pcm: &[f32], max: usize, search: usize, frame: usize) -> Vec<usize> {
+    let mut ends = Vec::new();
+    let mut start = 0usize;
+    while pcm.len() - start > max {
+        let hi = start + max;
+        let lo = hi.saturating_sub(search.min(max / 2)).max(start + 1);
+        // The quietest frame that ends in [lo, hi]; the cut is in its middle.
+        let mut best = (f32::MAX, hi);
+        let mut at = lo;
+        while at + frame <= hi {
+            let energy: f32 = pcm[at..at + frame].iter().map(|s| s * s).sum();
+            if energy < best.0 {
+                best = (energy, at + frame / 2);
+            }
+            at += frame / 2;
+        }
+        ends.push(best.1);
+        start = best.1;
+    }
+    ends.push(pcm.len());
+    ends
+}
+
+/// Speech to text via the publik API gateway, with the key of this computer.
+pub struct PublikAsr {
+    client: reqwest::blocking::Client,
+    api_key: String,
+    model: String,
+    url: String,
+    /// Written after every response, like [`PublikProvider`]'s.
+    last: Mutex<Option<BalanceSnapshot>>,
+}
+
+impl PublikAsr {
+    /// `base_url` is the resolved API root (see [`resolve_base_url`]).
+    pub fn new(api_key: String, base_url: &str) -> Self {
+        let client = reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(60)) // two minutes of audio go up and come back as text
+            .build()
+            .expect("failed to build HTTP client");
+        let base = trim_url(base_url).unwrap_or_else(|| DEFAULT_BASE_URL.to_string());
+        Self {
+            client,
+            api_key,
+            model: DEFAULT_TRANSCRIBE_MODEL.to_string(),
+            url: format!("{base}/audio/transcriptions"),
+            last: Mutex::new(None),
+        }
+    }
+
+    pub fn last_balance(&self) -> Option<BalanceSnapshot> {
+        self.last.lock().unwrap().clone()
+    }
+
+    fn transcribe_part(&self, pcm16k: &[f32]) -> Result<String, PublikError> {
+        let wav = super::encode_wav_16k_mono(pcm16k)
+            .map_err(|e| PublikError::Http { status: 0, detail: format!("could not encode the audio: {e}") })?;
+        let part = reqwest::blocking::multipart::Part::bytes(wav).file_name("audio.wav").mime_str("audio/wav")?;
+        let form = reqwest::blocking::multipart::Form::new()
+            .part("file", part)
+            .text("model", self.model.clone())
+            .text("response_format", "json");
+        let resp = self
+            .client
+            .post(&self.url)
+            .bearer_auth(&self.api_key)
+            .header("X-Publik-App", APP_SLUG)
+            .multipart(form)
+            .send()?;
+        let status = resp.status().as_u16();
+        let headers = resp.headers().clone();
+        if let Some(s) = parse_balance_headers(&headers) {
+            *self.last.lock().unwrap() = Some(s);
+        }
+        if !(200..300).contains(&status) {
+            let text = resp.text().unwrap_or_default();
+            return Err(map_error(status, &headers, &text));
+        }
+        let v: serde_json::Value = resp.json()?;
+        Ok(v["text"].as_str().unwrap_or("").trim().to_string())
+    }
+
+    /// Typed form of `transcribe`: the trait method wraps this in `anyhow`. A
+    /// dictation over two minutes goes up in parts; one failed part fails the
+    /// whole dictation, so the caller can give all of it to the local model.
+    pub fn transcribe_typed(&self, pcm16k: &[f32]) -> Result<String, PublikError> {
+        let mut text = String::new();
+        let mut start = 0usize;
+        for end in part_ends(pcm16k, MAX_PART_SAMPLES, CUT_SEARCH_SAMPLES, CUT_FRAME_SAMPLES) {
+            let piece = self.transcribe_part(&pcm16k[start..end])?;
+            if !piece.is_empty() {
+                if !text.is_empty() {
+                    text.push(' ');
+                }
+                text.push_str(&piece);
+            }
+            start = end;
+        }
+        Ok(text)
+    }
+}
+
+impl whimpr_core::AsrEngine for PublikAsr {
+    fn id(&self) -> whimpr_core::AsrEngineId {
+        whimpr_core::AsrEngineId::Publik
+    }
+
+    fn transcribe(&self, pcm16k: &[f32]) -> anyhow::Result<whimpr_core::asr::Transcript> {
+        let text = self.transcribe_typed(pcm16k).map_err(anyhow::Error::from)?;
+        Ok(whimpr_core::asr::Transcript { text, confidence: None })
+    }
+}
+
 // ── Provisioning: POST /installs (CONTRACT §3.2) ─────────────────────────────
 
 /// Length of the random part of an app token: `pat_<slug>_<32 of [a-z0-9]>`.
@@ -642,6 +775,99 @@ mod tests {
     }
 
     const OK_BODY: &str = r#"{"choices":[{"message":{"role":"assistant","content":"  Hello, world.  "}}]}"#;
+
+    #[test]
+    fn speech_goes_to_the_gateway_as_a_wav_with_the_key_of_this_computer() {
+        let (base, server) = fake_server(
+            200,
+            &[("x-publik-balance", "410000"), ("x-publik-charge-micros", "300")],
+            r#"{"text":"  hello from the cloud  ","usage":{"type":"duration","seconds":2}}"#,
+        );
+        let asr = PublikAsr::new("pk_test_key".into(), &base);
+        let text = asr.transcribe_typed(&vec![0.1f32; 16_000]).unwrap();
+        assert_eq!(text, "hello from the cloud");
+        let got = server.join().unwrap();
+        assert_eq!(got.request_line, "POST /audio/transcriptions HTTP/1.1");
+        assert_eq!(got.header("authorization"), Some("Bearer pk_test_key"));
+        assert_eq!(got.header("x-publik-app"), Some(APP_SLUG));
+        assert!(got.header("content-type").unwrap().starts_with("multipart/form-data"));
+        assert!(got.body.contains("name=\"model\""));
+        assert!(got.body.contains(DEFAULT_TRANSCRIBE_MODEL));
+        assert!(got.body.contains("filename=\"audio.wav\""));
+        assert!(got.body.contains("RIFF"));
+        let snap = asr.last_balance().unwrap();
+        assert_eq!((snap.balance_micros, snap.last_charge_micros), (410_000, Some(300)));
+    }
+
+    #[test]
+    fn speech_402_is_the_typed_outcome_with_the_one_link() {
+        let (base, server) = fake_server(
+            402,
+            &[],
+            r#"{"error":{"type":"insufficient_credit","message":"Get a plan to keep going.","available_micros":0,"top_up_url":"https://publikhq.com/wallet"}}"#,
+        );
+        let asr = PublikAsr::new("pk_test_key".into(), &base);
+        let err = whimpr_core::AsrEngine::transcribe(&asr, &vec![0.1f32; 8_000]).unwrap_err();
+        server.join().unwrap();
+        match err.downcast_ref::<PublikError>() {
+            Some(PublikError::InsufficientCredit { message, top_up_url, .. }) => {
+                assert_eq!(message, "Get a plan to keep going.");
+                assert_eq!(top_up_url.as_deref(), Some("https://publikhq.com/wallet"));
+            }
+            other => panic!("expected InsufficientCredit, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_long_dictation_is_cut_at_the_quiet_moment_and_no_part_is_over_the_limit() {
+        // 10 "seconds" at 100 samples a second: loud, with silence from 6.0 s to 6.5 s.
+        let mut pcm = vec![0.5f32; 1_000];
+        for s in &mut pcm[600..650] {
+            *s = 0.0;
+        }
+        let ends = part_ends(&pcm, 700, 200, 20);
+        assert_eq!(ends.len(), 2);
+        assert!((600..=650).contains(&ends[0]), "cut at {}", ends[0]);
+        assert_eq!(*ends.last().unwrap(), 1_000);
+        // Never a part over the limit, also with no quiet moment at all.
+        let loud = vec![0.5f32; 5_000];
+        let mut start = 0;
+        for end in part_ends(&loud, 700, 200, 20) {
+            assert!(end > start && end - start <= 700);
+            start = end;
+        }
+        assert_eq!(start, 5_000);
+        // A short dictation is one part.
+        assert_eq!(part_ends(&pcm, 2_000, 200, 20), vec![1_000]);
+        // The real limit keeps a part's WAV under the gateway's 4.4 MB.
+        assert!(MAX_PART_SAMPLES * 2 + 44 < 4_400_000);
+    }
+
+    /// The real gateway: `PUBLIK_API_KEY=pk_… WHIMPR_TEST_WAV=speech.wav cargo test -p whimpr-cleanup
+    /// real_publik_speech -- --ignored --nocapture` (16 kHz mono 16-bit WAV). It costs under one cent.
+    #[test]
+    #[ignore]
+    fn real_publik_speech() {
+        let key = std::env::var("PUBLIK_API_KEY").expect("PUBLIK_API_KEY");
+        let wav = std::env::var("WHIMPR_TEST_WAV").expect("WHIMPR_TEST_WAV");
+        let mut reader = hound::WavReader::open(wav).unwrap();
+        assert_eq!((reader.spec().sample_rate, reader.spec().channels), (16_000, 1));
+        let pcm: Vec<f32> = reader.samples::<i16>().map(|s| s.unwrap() as f32 / i16::MAX as f32).collect();
+        let asr = PublikAsr::new(key, &resolve_base_url(""));
+        // Small parts, so one run also proves that a dictation in parts comes back whole.
+        let mut text = String::new();
+        let mut start = 0;
+        for end in part_ends(&pcm, 4 * 16_000, 2 * 16_000, CUT_FRAME_SAMPLES) {
+            text.push_str(&asr.transcribe_part(&pcm[start..end]).unwrap());
+            text.push(' ');
+            start = end;
+        }
+        let whole = asr.transcribe_typed(&pcm).unwrap();
+        let snap = asr.last_balance().expect("balance headers");
+        println!("WHOLE: {whole}\nPARTS: {text}\nlast charge micros: {:?}, model: {:?}", snap.last_charge_micros, snap.model_served);
+        assert!(whole.to_lowercase().contains("quick brown fox"), "{whole}");
+        assert!(text.to_lowercase().contains("lazy dog"), "{text}");
+    }
 
     #[test]
     fn parses_balance_headers_per_contract() {

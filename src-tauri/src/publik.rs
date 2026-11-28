@@ -522,7 +522,7 @@ pub fn adopt_keychain_key() {
 
 // ── The Settings card ────────────────────────────────────────────────────────
 
-fn set_balance_locked(s: &mut PublikStatus, micros: i64, charge: Option<i64>) {
+fn set_balance_locked(s: &mut PublikStatus, micros: i64, charge: Option<i64>, what: &str) {
     s.balance_micros = Some(micros);
     let label = match &s.plan_label {
         Some(plan) => format!("Your plan: {plan}"),
@@ -530,7 +530,7 @@ fn set_balance_locked(s: &mut PublikStatus, micros: i64, charge: Option<i64>) {
     };
     s.balance_label = Some(label);
     if let Some(c) = charge {
-        s.last_charge_label = Some(format!("last cleanup {}", fmt_usd(c)));
+        s.last_charge_label = Some(format!("last {what} {}", fmt_usd(c)));
     }
     if micros > 0 || s.plan_label.is_some() {
         s.exhausted = false;
@@ -583,9 +583,15 @@ pub fn exhausted_notice(message: &str, claim_state: Option<&str>, link: &str) ->
 /// After a successful cleanup: the `x-publik-*` headers move the card's
 /// balance line live (`whimpr://publik`).
 pub fn set_balance_from_snapshot(app: &AppHandle, snap: &BalanceSnapshot) {
+    set_balance_after(app, snap, "cleanup");
+}
+
+/// The same after any metered call; `what` names it in the "last … $0.0004" label
+/// ("cleanup", "dictation").
+pub fn set_balance_after(app: &AppHandle, snap: &BalanceSnapshot, what: &str) {
     let dto = {
         let mut s = state().lock().unwrap();
-        set_balance_locked(&mut s, snap.balance_micros, snap.last_charge_micros);
+        set_balance_locked(&mut s, snap.balance_micros, snap.last_charge_micros, what);
         s.exhausted = false; // the call went through: the plan or the balance covers it
         clear_exhausted_notice(&mut s);
         if snap.claim_state.is_some() {
@@ -607,7 +613,7 @@ pub fn set_balance_from_snapshot(app: &AppHandle, snap: &BalanceSnapshot) {
 /// A `GET /wallet` answer (the gate's at start, a refresh since) → the card.
 fn apply_wallet(s: &mut PublikStatus, w: &Value) {
     s.plan_label = if w["plan"]["kind"] == "plan" { Some(w["plan"]["label"].as_str().unwrap_or("publik").to_string()) } else { None };
-    set_balance_locked(s, w["balance_micros"].as_i64().unwrap_or(0), None);
+    set_balance_locked(s, w["balance_micros"].as_i64().unwrap_or(0), None, "cleanup");
     s.exhausted = !has_plan(w);
     clear_exhausted_notice(s);
     s.claim_state = w["claim_state"].as_str().map(String::from);
@@ -664,7 +670,7 @@ fn refresh_wallet(force: bool) {
 fn report_exhausted(app: &AppHandle, message: &str, available_micros: i64, top_up_url: Option<String>, claim_state: Option<String>) {
     let mut s = state().lock().unwrap();
     s.plan_label = None; // a 402 means no plan covers this request
-    set_balance_locked(&mut s, available_micros, None);
+    set_balance_locked(&mut s, available_micros, None, "cleanup");
     s.exhausted = true;
     if claim_state.is_some() {
         s.claim_state = claim_state;

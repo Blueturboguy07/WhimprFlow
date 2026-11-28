@@ -4,7 +4,7 @@
 
 export type CleanupMode = "raw" | "local" | "publik" | "open_ai" | "anthropic";
 export type CleanupLevel = "none" | "light" | "medium" | "high";
-export type AsrMode = "local" | "cloud";
+export type AsrMode = "publik" | "local" | "cloud";
 
 export interface Settings {
   cleanup_mode: CleanupMode;

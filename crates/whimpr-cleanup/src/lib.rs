@@ -8,7 +8,7 @@ use std::time::Duration;
 use whimpr_core::cleanup::{build_messages, CleanupContext, CleanupProvider, ProviderId};
 
 pub mod publik;
-pub use publik::{BalanceSnapshot, Provisioned, PublikError, PublikProvider, Wallet};
+pub use publik::{BalanceSnapshot, Provisioned, PublikAsr, PublikError, PublikProvider, Wallet};
 
 /// Default OpenAI Chat Completions endpoint.
 const OPENAI_DEFAULT_URL: &str = "https://api.openai.com/v1/chat/completions";
@@ -261,7 +261,7 @@ impl whimpr_core::AsrEngine for CloudAsr {
 
 /// Encode 16 kHz mono f32 samples as a 16-bit PCM WAV in memory, for upload to a
 /// transcription API that expects an audio file rather than raw samples.
-fn encode_wav_16k_mono(pcm: &[f32]) -> anyhow::Result<Vec<u8>> {
+pub(crate) fn encode_wav_16k_mono(pcm: &[f32]) -> anyhow::Result<Vec<u8>> {
     let spec = hound::WavSpec {
         channels: 1,
         sample_rate: 16_000,

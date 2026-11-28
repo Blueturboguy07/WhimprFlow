@@ -14,6 +14,8 @@ pub enum AsrEngineId {
     /// A cloud speech-to-text API (OpenAI-compatible `/audio/transcriptions`,
     /// e.g. OpenAI itself or Groq's Whisper endpoint).
     CloudWhisper,
+    /// publik API's hosted speech model (`POST /audio/transcriptions`).
+    Publik,
 }
 
 /// A finalized transcription result.

@@ -87,6 +87,11 @@ pub enum AsrMode {
     /// Local on-device Whisper (default — works offline, no API key).
     #[default]
     Local,
+    /// publik API: the recorded audio goes to publik's hosted speech model, with
+    /// the key of this computer (no key to paste), billed by the minute of
+    /// speech. Never the default: the person picks it in Settings. When a call
+    /// fails and a local model is loaded, the local model does the work.
+    Publik,
     /// Cloud speech-to-text via an OpenAI-compatible `/audio/transcriptions`
     /// API (OpenAI itself, or Groq's Whisper endpoint, or any compatible
     /// host). Reuses the same stored key as the "OpenAI" cleanup mode.
@@ -337,6 +342,19 @@ mod tests {
         let s = Settings::default();
         assert_eq!(s.cleanup_mode, CleanupMode::Local);
         assert_eq!(s.cleanup_level, CleanupLevel::Light);
+    }
+
+    #[test]
+    fn speech_stays_on_this_computer_until_the_person_picks_publik_api() {
+        assert_eq!(Settings::default().asr_mode, AsrMode::Local);
+        // A settings file from a build before 0.2.11 has no publik speech value and still loads.
+        let old: Settings = serde_json::from_str(&serde_json::to_string(&Settings::default()).unwrap()).unwrap();
+        assert_eq!(old.asr_mode, AsrMode::Local);
+        let mut picked = Settings::default();
+        picked.asr_mode = AsrMode::Publik;
+        let json = serde_json::to_string(&picked).unwrap();
+        assert!(json.contains("\"asr_mode\":\"publik\""));
+        assert_eq!(serde_json::from_str::<Settings>(&json).unwrap().asr_mode, AsrMode::Publik);
     }
 
     #[test]

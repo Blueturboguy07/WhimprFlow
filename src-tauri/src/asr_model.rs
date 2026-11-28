@@ -114,6 +114,70 @@ pub fn engine() -> Option<Arc<whimpr_asr::WhisperEngine>> {
     ENGINE.get().cloned()
 }
 
+// ── publik API speech (Settings → Speech-to-Text → publik API) ──────────────
+
+static PUBLIK_ASR: Mutex<Option<Arc<whimpr_cleanup::PublikAsr>>> = Mutex::new(None);
+
+/// (Re)build the publik API speech engine to match the settings and the key of
+/// this computer. Both platform layers call it from `rebuild_providers`, so a
+/// changed setting or a forgotten key takes effect at once.
+pub fn rebuild_publik(settings: &whimpr_core::Settings) {
+    let engine = if matches!(settings.asr_mode, whimpr_core::AsrMode::Publik) {
+        crate::publik::read_key()
+            .map(|key| Arc::new(whimpr_cleanup::PublikAsr::new(key, &crate::publik::base_url())))
+    } else {
+        None
+    };
+    eprintln!("[whimpr] publik API speech: {}", if engine.is_some() { "on" } else { "off" });
+    *PUBLIK_ASR.lock().unwrap() = engine;
+}
+
+/// The publik API speech engine, when the person picked it and this computer
+/// has a key.
+pub fn publik_engine() -> Option<Arc<dyn whimpr_core::AsrEngine>> {
+    let engine = PUBLIK_ASR.lock().unwrap().clone()?;
+    Some(engine)
+}
+
+/// Transcribe one dictation with `asr`. When a hosted engine fails (no
+/// connection, no balance, a refused key), the model on this computer does the
+/// work if one is loaded, so the dictation is not lost. A typed publik outcome
+/// still reaches the Settings card and the banner (`publik::handle_error`).
+pub fn transcribe(
+    app: &AppHandle,
+    asr: &Arc<dyn whimpr_core::AsrEngine>,
+    pcm16k: &[f32],
+) -> anyhow::Result<whimpr_core::Transcript> {
+    use whimpr_core::{AsrEngine as _, AsrEngineId};
+    let id = asr.id();
+    let first = asr.transcribe(pcm16k);
+    let hosted = matches!(id, AsrEngineId::Publik | AsrEngineId::CloudWhisper);
+    match first {
+        Ok(t) => {
+            if id == AsrEngineId::Publik {
+                let snap = PUBLIK_ASR.lock().unwrap().as_ref().and_then(|p| p.last_balance());
+                if let Some(snap) = snap {
+                    crate::publik::set_balance_after(app, &snap, "dictation");
+                }
+            }
+            Ok(t)
+        }
+        Err(e) if hosted => {
+            if let Some(pe) = e.downcast_ref::<whimpr_cleanup::PublikError>() {
+                crate::publik::handle_error(app, pe);
+            }
+            match engine() {
+                Some(local) => {
+                    eprintln!("[whimpr] hosted speech failed ({e}); the model on this computer does this dictation");
+                    local.transcribe(pcm16k)
+                }
+                None => Err(e),
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
 fn set_state(app: &AppHandle, next: ModelState) {
     *STATE.lock().unwrap() = next.clone();
     let _ = app.emit(EVENT, next);

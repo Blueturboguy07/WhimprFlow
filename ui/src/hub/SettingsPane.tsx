@@ -22,7 +22,13 @@ import {
   type Status,
 } from "./api";
 
+// publik first, like the cleanup picker below; Local stays the saved default until the person picks another engine.
 const ASR_MODES: { value: AsrMode; label: string; hint: string }[] = [
+  {
+    value: "publik",
+    label: "publik API",
+    hint: "A hosted speech model on your publik balance, with no key to paste and no model on this computer. It costs $0.006 for each minute of speech. Your recorded audio goes through publik's servers to the model; publik never trains on it and does not store it. With no connection or no balance, the model on this computer does the work.",
+  },
   {
     value: "local",
     label: "Local",
@@ -30,8 +36,8 @@ const ASR_MODES: { value: AsrMode; label: string; hint: string }[] = [
   },
   {
     value: "cloud",
-    label: "Cloud",
-    hint: "Fast cloud transcription via OpenAI or an OpenAI-compatible API like Groq.",
+    label: "Own key",
+    hint: "Cloud transcription with your own key, via OpenAI or an OpenAI-compatible API like Groq.",
   },
 ];
 
@@ -751,9 +757,17 @@ export function SettingsPane({
             </div>
           </div>
         )}
-        <div style={{ color: theme.textMuted, fontSize: 12.5, marginTop: 10 }}>
-          Cloud speech-to-text reuses the OpenAI API key in "Use my own key" above.
-        </div>
+        {settings.asr_mode === "cloud" && (
+          <div style={{ color: theme.textMuted, fontSize: 12.5, marginTop: 10 }}>
+            Speech-to-text with your own key reuses the OpenAI API key in "Use my own key" above.
+          </div>
+        )}
+        {settings.asr_mode === "publik" && !publik.has_key && (
+          <div style={{ color: theme.textMuted, fontSize: 12.5, marginTop: 10 }}>
+            This computer is not signed in to publik. Quit and open WhimprFlow again to sign in. Until then the model
+            on this computer does the work.
+          </div>
+        )}
       </Card>
 
       <Card style={{ marginBottom: 16 }}>

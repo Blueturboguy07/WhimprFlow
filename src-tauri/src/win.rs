@@ -347,10 +347,12 @@ fn on_ptt_up() {
             }
             return;
         }
-        // Cloud ASR (Settings::asr_mode == Cloud, with an OpenAI-slot key saved)
-        // takes priority when configured; otherwise fall back to the shared
-        // local Whisper engine (asr_model.rs).
-        let cloud = ASR_CLOUD.get().and_then(|m| m.lock().unwrap().clone());
+        // A hosted engine takes priority when the person picked one: publik API
+        // (the key of this computer), or their own key (Settings::asr_mode ==
+        // Cloud, with an OpenAI-slot key saved). Otherwise the shared local
+        // Whisper engine (asr_model.rs).
+        let cloud = crate::asr_model::publik_engine()
+            .or_else(|| ASR_CLOUD.get().and_then(|m| m.lock().unwrap().clone()));
         let asr: std::sync::Arc<dyn AsrEngine> = match cloud {
             Some(engine) => engine,
             None => match crate::asr_model::engine() {
@@ -367,7 +369,11 @@ fn on_ptt_up() {
             },
         };
         let pcm = whimpr_audio::resample_to_16k(&res.samples, res.sample_rate);
-        match asr.transcribe(&pcm) {
+        let result = match APP.get() {
+            Some(app) => crate::asr_model::transcribe(app, &asr, &pcm),
+            None => asr.transcribe(&pcm),
+        };
+        match result {
             Ok(t) => {
                 let text = clean_transcript(&t.text);
                 if !text.is_empty() {
@@ -547,6 +553,7 @@ pub fn rebuild_providers() {
         });
     }
     rebuild_cloud_asr(&settings, key);
+    crate::asr_model::rebuild_publik(&settings);
     let publik = crate::publik::read_key().map(|k| {
         whimpr_cleanup::PublikProvider::new(
             k,
