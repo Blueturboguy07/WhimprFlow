@@ -120,6 +120,9 @@ def run(exe, base, extra_env):
         while time.time() < deadline and proc.poll() is None:
             time.sleep(0.2)
         stayed_up = proc.poll() is None
+        if not stayed_up:
+            # 0xC000001D on Windows = an instruction this CPU does not have.
+            print("   the app ended with code %s (0x%08X)" % (proc.returncode, proc.returncode & 0xFFFFFFFF))
         stop(proc)
         time.sleep(3)  # Windows: let the single-instance lock and the web view go
         log.seek(0)

@@ -28,6 +28,9 @@ permissions:
 # No automatic update check while the checks start the app (src-tauri/src/updates.rs).
 env:
   PUBLIK_NO_AUTO_UPDATE: "1"
+  # The checks start the app from the build folder: no "Move to Applications" question there
+  # (src-tauri/src/move_app.rs).
+  PUBLIK_NO_MOVE_PROMPT: "1"
 
 jobs:
   macos:
@@ -242,9 +245,19 @@ jobs:
     # clip took ~20 s on a 4-core runner; the official whisper.cpp build takes 2 s; blind test r2,
     # problem 13). whisper-rs-sys passes every CMAKE_* variable from the environment to CMake,
     # and cmake-rs does not override one that is set. /MD matches Rust's C runtime.
+    #
+    # whisper.cpp's CPU code: GGML_NATIVE (CMake's default) builds for the CPU of the build machine.
+    # A runner with AVX-512 then makes an app that stops with "illegal instruction" (0xC000001D) on a
+    # PC without it (found Dec 12, 2026: 0.2.13's first build crashed at the model load on an AMD EPYC
+    # 7763 runner). Fixed set instead: AVX, AVX2, FMA, F16C (as the Intel half of the Mac app).
     env:
       CMAKE_C_FLAGS_RELEASE: "/MD /O2 /Ob2 /DNDEBUG"
       CMAKE_CXX_FLAGS_RELEASE: "/MD /O2 /Ob2 /DNDEBUG /utf-8"
+      GGML_NATIVE: "OFF"
+      GGML_AVX: "ON"
+      GGML_AVX2: "ON"
+      GGML_FMA: "ON"
+      GGML_F16C: "ON"
     steps:
       - uses: actions/checkout@v4
 
@@ -260,9 +273,10 @@ jobs:
 
       # "-o2": whisper-rs-sys reruns its CMake build only when its own files change, so a cache
       # made before the optimization flags above would keep the unoptimized whisper.cpp.
+      # "-avx2": the same for the fixed CPU set (GGML_NATIVE off).
       - uses: Swatinem/rust-cache@v2
         with:
-          key: image-${{ env.RUNNER_IMAGE_VERSION }}-o2
+          key: image-${{ env.RUNNER_IMAGE_VERSION }}-o2-avx2
 
       - uses: pnpm/action-setup@v4
         with:
