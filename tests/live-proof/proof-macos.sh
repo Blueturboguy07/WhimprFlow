@@ -43,7 +43,9 @@ APP=/Applications/WhimprFlow.app
 BUNDLE_ID=com.whimpr.whimprflow
 EXE=whimpr-tauri
 FEED=https://publikhq.com/api/updates/whimprflow/latest.json
-DMG="$WORK/dl/${NAME}_${FROM}_aarch64.dmg"
+# The Mac file's arch name: Apple silicon only up to 0.2.11, one universal file from 0.2.12.
+mac_arch() { case "$1" in 0.[01].* | 0.2.[0-9] | 0.2.1[01]) echo aarch64 ;; *) echo universal ;; esac; }
+DMG="$WORK/dl/${NAME}_${FROM}_$(mac_arch "$FROM").dmg"
 MNT=/Volumes/WhimprFlow-proof
 PORT=47332
 MODE=update
@@ -339,7 +341,7 @@ note "consent prompts" "a runner cannot show a TCC consent prompt; the stored cs
 if [ "$MODE" = update ]; then
   # Only now, for the comparison: the release's own update bundle of $EXPECT.
   mkdir -p "$WORK/compare"
-  curl -fsSL "https://github.com/$REPO/releases/download/v$EXPECT/${NAME}_${EXPECT}_aarch64.app.tar.gz" -o "$WORK/compare/new.app.tar.gz" &&
+  curl -fsSL "https://github.com/$REPO/releases/download/v$EXPECT/${NAME}_${EXPECT}_$(mac_arch "$EXPECT").app.tar.gz" -o "$WORK/compare/new.app.tar.gz" &&
     tar -xzf "$WORK/compare/new.app.tar.gz" -C "$WORK/compare"
   check "[after] the installed app is the $EXPECT release's app, byte for byte (CDHash)" "$(cdhash "$APP")" \
     test -n "$(cdhash "$APP")" -a "$(cdhash "$APP")" = "$(cdhash "$WORK/compare/$NAME.app")"
