@@ -63,6 +63,10 @@ jobs:
     if: needs.guard.outputs.build == 'true'
     runs-on: windows-latest
     timeout-minutes: 90
+    # Optimized whisper.cpp: see the same block in publik-build.yml.
+    env:
+      CMAKE_C_FLAGS_RELEASE: "/MD /O2 /Ob2 /DNDEBUG"
+      CMAKE_CXX_FLAGS_RELEASE: "/MD /O2 /Ob2 /DNDEBUG /utf-8"
     steps:
       - uses: actions/checkout@v4
 
@@ -78,7 +82,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: image-${{ env.RUNNER_IMAGE_VERSION }}
+          key: image-${{ env.RUNNER_IMAGE_VERSION }}-o2
 
       - uses: pnpm/action-setup@v4
         with:
