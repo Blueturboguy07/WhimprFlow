@@ -6,7 +6,7 @@
 # Before it: put <version> in Cargo.toml ([workspace.package]), Cargo.lock (the whimpr-* crates),
 # src-tauri/tauri.conf.json and ui/package.json, commit, push to main.
 #
-# What it does, for macOS arm64 and Windows x64 (the two systems WhimprFlow ships):
+# What it does, for macOS (one universal file: Apple silicon and Intel) and Windows x64:
 #  1. Checks: on main, clean tree, pushed; the version in every file; higher than the last release;
 #     the tag is free; the Developer ID, the notary profile and the update key are there; disk.
 #  2. Runs publik-build.yml on that commit (the unsigned Mac app; the Windows installer with its
@@ -57,8 +57,8 @@ BUNDLE_ID=com.whimpr.whimprflow
 MAIN_EXE=whimpr-tauri
 BRANCH=main
 CI_WORKFLOW=publik-build.yml
-MAC_ARTIFACT=whimprflow-macos-arm64-unsigned
-MAC_ZIP=WhimprFlow-macos-arm64-unsigned.app.zip
+MAC_ARTIFACT=whimprflow-macos-universal-unsigned
+MAC_ZIP=WhimprFlow-macos-universal-unsigned.app.zip
 WIN_ARTIFACT=whimprflow-windows-installer
 IDENTITY="${APPLE_SIGNING_IDENTITY:-Developer ID Application: Mann Bellani (R5R3ZS54LV)}"
 TEAM=R5R3ZS54LV
@@ -66,9 +66,10 @@ PROFILE="${NOTARY_PROFILE:-publik}"
 SERVICE="${UPDATE_KEY_SERVICE:-publik-update-key}"
 WORK="${PUBLIK_RELEASE_WORK:-$ROOT/.release/$TAG}"
 MIN_FREE_MB="${PUBLIK_RELEASE_MIN_FREE_MB:-1500}"
-DMG="${APP}_${V}_aarch64.dmg"
+# One universal Mac file (arm64 + x86_64) since 0.2.12; publik reads "universal" in the name.
+DMG="${APP}_${V}_universal.dmg"
 EXE="${APP}_${V}_x64-setup.exe"
-TGZ="${APP}_${V}_aarch64.app.tar.gz"
+TGZ="${APP}_${V}_universal.app.tar.gz"
 ASSETS=("$DMG" "$EXE" "$TGZ" "$TGZ.sig" "$EXE.sig" latest.json latest.json.sig SHA256SUMS.txt)
 TOKEN_RE='pat_whimprflow_[a-z0-9]{32}'
 
@@ -326,7 +327,7 @@ if [ "$RSTATE" != published ]; then
     if [ ! -f "$OUT/latest.json" ]; then
       printf '%s %s: %s\n' "$APP" "$V" "$NOTES_LINE" > "$WORK/feed-notes.txt"
       node scripts/updater-latest-json.mjs --version "$V" --base-url "$BASE_URL" \
-        --platform "darwin-aarch64=$OUT/$TGZ" --platform "windows-x86_64=$OUT/$EXE" \
+        --platform "darwin-aarch64=$OUT/$TGZ" --platform "darwin-x86_64=$OUT/$TGZ" --platform "windows-x86_64=$OUT/$EXE" \
         --notes-file "$WORK/feed-notes.txt" --out "$OUT/latest.json"
       rm -f "$OUT/latest.json.sig"
     fi
@@ -342,7 +343,7 @@ if [ "$RSTATE" != published ]; then
     {
       printf '%s\n\n' "$NOTES_LINE"
       printf 'Files:\n\n'
-      printf -- '- **macOS (Apple silicon):** `%s`. Signed with Developer ID, notarized, stapled.\n' "$DMG"
+      printf -- '- **macOS (Apple silicon and Intel, one universal file):** `%s`. Signed with Developer ID, notarized, stapled.\n' "$DMG"
       printf -- '- **Windows 10/11:** `%s`. The installer is not code-signed, so Windows SmartScreen shows a warning. Click **More info -> Run anyway**.\n' "$EXE"
       printf -- '- Update files (the app downloads these itself): `%s`, `%s` and their `.sig` files, and the feed `latest.json` with its signature `latest.json.sig`. publik serves the feed at `https://publikhq.com/api/updates/%s/latest.json` after it approves this release.\n' "$TGZ" "$EXE" "$SLUG"
       printf -- '- Checksums of the dmg, the installer and the macOS update bundle: `SHA256SUMS.txt`.\n\n'
@@ -399,7 +400,7 @@ fi
 expect "the feed URL is https://publikhq.com/api/updates/$SLUG/latest.json" \
   test "$(endpoints_of "$VER/tauri.conf.json")" = "[\"https://publikhq.com/api/updates/$SLUG/latest.json\"]"
 if node scripts/updater-latest-json.mjs --check "$VER/latest.json" --config "$VER/tauri.conf.json" --version "$V" --base-url "$BASE_URL" \
-  --platform "darwin-aarch64=$VER/$TGZ" --platform "windows-x86_64=$VER/$EXE" 2>&1 | sed 's/^/        /'; then
+  --platform "darwin-aarch64=$VER/$TGZ" --platform "darwin-x86_64=$VER/$TGZ" --platform "windows-x86_64=$VER/$EXE" 2>&1 | sed 's/^/        /'; then
   ok "latest.json: version $V, absolute URLs, every signature (and latest.json.sig) verifies with the app's public key"
 else
   bad "latest.json and its signatures"
@@ -412,7 +413,9 @@ fi
 
 # The previous release's executable, streamed from its public download URL (no file kept but the
 # binary): its designated requirement and its app token are the reference.
-PREV_TGZ_URL="https://github.com/$REPO/releases/download/$PREV_TAG/${APP}_${PREV_TAG#v}_aarch64.app.tar.gz"
+# Up to 0.2.11 the Mac update bundle was Apple silicon only (_aarch64); from 0.2.12 it is universal.
+PREV_TGZ_URL="https://github.com/$REPO/releases/download/$PREV_TAG/${APP}_${PREV_TAG#v}_universal.app.tar.gz"
+curl -fsIL "$PREV_TGZ_URL" >/dev/null 2>&1 || PREV_TGZ_URL="https://github.com/$REPO/releases/download/$PREV_TAG/${APP}_${PREV_TAG#v}_aarch64.app.tar.gz"
 PREV_BIN="$VER/prev/$MAIN_EXE"
 if curl -fsSL "$PREV_TGZ_URL" | tar -xzf - -C "$VER/prev" -s "|^$APP.app/Contents/MacOS/$MAIN_EXE\$|$MAIN_EXE|" "$APP.app/Contents/MacOS/$MAIN_EXE" && [ -f "$PREV_BIN" ]; then
   PREV_DR="$(dr "$PREV_BIN")"
@@ -448,6 +451,7 @@ for where in "dmg:$VER/mnt/$APP.app" "update bundle:$VER/tgz/$APP.app"; do
   expect "$w app: Gatekeeper accepts it (Notarized Developer ID)" sh -c 'printf "%s\n" "$1" | grep -q ": accepted" && printf "%s\n" "$1" | grep -q "source=Notarized Developer ID"' _ "$SPCTL_APP"
   expect "$w app: designated requirement as in $PREV_TAG (TCC grants carry over)" test -n "$PREV_DR" -a "$(dr "$a")" = "$PREV_DR"
   BIN="$a/Contents/MacOS/$(plist "$a" CFBundleExecutable)"
+  expect "$w app: universal, arm64 and x86_64 in the app and the worker" sh -c 'for b in "$1" "$2/Contents/MacOS/whimpr-llm-worker"; do lipo "$b" -verify_arch arm64 x86_64 || exit 1; done' _ "$BIN" "$a"
   expect "$w app: one publik app token compiled in, the same as in $PREV_TAG (compared by hash)" \
     test "$(token_count "$BIN")" = 1 -a -n "$PREV_TOKEN" -a "$(token_hash "$BIN")" = "$PREV_TOKEN"
 done

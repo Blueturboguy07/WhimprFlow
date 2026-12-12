@@ -12,7 +12,7 @@
 #       Reads the files from <dir> and writes <dir>/latest.json. No network, no upload.
 #
 # The files, for version <v> (the tag without its "v", unless --version is given):
-#   WhimprFlow_<v>_aarch64.app.tar.gz + .sig   (scripts/build-macos.sh, notarized build)
+#   WhimprFlow_<v>_universal.app.tar.gz + .sig (scripts/sign-ci-macos.sh, notarized build)
 #   WhimprFlow_<v>_x64-setup.exe + .sig        (windows.yml / publik-build.yml, with the key)
 # Both platforms are required. --if-complete: when one is missing, say so and exit 0 (the
 # release workflows call it after each half lands; the second half writes the feed).
@@ -33,7 +33,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 REPO="${GITHUB_REPOSITORY:-Blueturboguy07/WhimprFlow}"
-MAC="WhimprFlow_${VERSION}_aarch64.app.tar.gz"
+# One universal Mac bundle since 0.2.12 (Apple silicon and Intel read the same file).
+MAC="WhimprFlow_${VERSION}_universal.app.tar.gz"
 WIN="WhimprFlow_${VERSION}_x64-setup.exe"
 WANT=("$MAC" "$MAC.sig" "$WIN" "$WIN.sig")
 
@@ -66,6 +67,7 @@ printf '%s\n' "${NOTES:-WhimprFlow $VERSION}" > "$NOTES_FILE"
 node "$ROOT/scripts/updater-latest-json.mjs" --version "$VERSION" \
   --base-url "https://github.com/$REPO/releases/download/$TAG/" \
   --platform "darwin-aarch64=$DIR/$MAC" \
+  --platform "darwin-x86_64=$DIR/$MAC" \
   --platform "windows-x86_64=$DIR/$WIN" \
   --notes-file "$NOTES_FILE" --out "$DIR/latest.json"
 rm -f "$NOTES_FILE"

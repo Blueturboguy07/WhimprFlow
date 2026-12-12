@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Sign, notarize and package the unsigned WhimprFlow.app that publik-build.yml makes (artifact
-# whimprflow-macos-arm64-unsigned). The same steps as scripts/build-macos.sh from "copy the
+# whimprflow-macos-universal-unsigned). The same steps as scripts/build-macos.sh from "copy the
 # worker" on, for an app that CI built. Nothing opens a window: codesign, notarytool, stapler and
 # hdiutil only, so it is safe on a Mac someone is using. scripts/publik-release.sh calls it.
 #
-# Usage: scripts/sign-ci-macos.sh <WhimprFlow-macos-arm64-unsigned.app.zip> <out dir>
+# Usage: scripts/sign-ci-macos.sh <WhimprFlow-macos-universal-unsigned.app.zip> <out dir>
 # Env:   NOTARY_PROFILE (notarytool keychain profile, default "publik"),
 #        APPLE_SIGNING_IDENTITY (default: the Developer ID below),
 #        TAURI_SIGNING_PRIVATE_KEY(+_PASSWORD) or the "publik-update-key" keychain item, and
 #        TAURI_CLI (scripts/updater-pack-macos.sh).
-# Out:   <out>/WhimprFlow_<version>_aarch64.dmg (signed, notarized, stapled; the app inside too),
-#        <out>/WhimprFlow_<version>_aarch64.app.tar.gz + .sig (the same stapled app, for the
+# Out:   <out>/WhimprFlow_<version>_<arch>.dmg (signed, notarized, stapled; the app inside too),
+#        <out>/WhimprFlow_<version>_<arch>.app.tar.gz + .sig (the same stapled app, for the
 #        updater; docs/updates.md).
 set -euo pipefail
 ZIP="${1:?unsigned app zip}"
@@ -82,7 +82,13 @@ echo "==> Update bundle"
 echo "==> Building the dmg"
 # The folder holds only the app; the Applications link is added next to it (no second copy).
 ln -s /Applications "$WORK/x/Applications"
-DMG="$OUT/WhimprFlow_${VERSION}_aarch64.dmg"
+# The same arch name as scripts/updater-pack-macos.sh: universal for an arm64 + x86_64 app.
+case "$(lipo -archs "$APP/Contents/MacOS/$MAIN")" in
+  arm64) ARCH=aarch64 ;;
+  x86_64) ARCH=x64 ;;
+  *) ARCH=universal ;;
+esac
+DMG="$OUT/WhimprFlow_${VERSION}_${ARCH}.dmg"
 rm -f "$DMG"
 hdiutil create -volname "WhimprFlow" -srcfolder "$WORK/x" -ov -format UDZO "$DMG" >/dev/null
 rm -rf "$WORK/x"

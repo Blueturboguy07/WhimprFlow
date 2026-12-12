@@ -1,5 +1,6 @@
-# Builds the files of a publik telemetry release: the macOS app (Apple silicon)
-# and the Windows NSIS installer, both UNSIGNED, as workflow artifacts.
+# Builds the files of a publik telemetry release: the macOS app (one universal
+# file: Apple silicon and Intel) and the Windows NSIS installer, both UNSIGNED,
+# as workflow artifacts. A job on an Intel Mac runs the x86_64 half.
 #
 # It never creates, changes or publishes a release, and it has no Apple
 # certificate. The macOS app is signed, notarized, stapled and packed into the
@@ -30,7 +31,7 @@ env:
 
 jobs:
   macos:
-    name: macOS arm64 (unsigned app)
+    name: macOS universal (arm64 + x86_64, unsigned app)
     # Same toolchain as the Mac that built the 0.2.5 dmg: Xcode 26.2 (macOS 26.2
     # SDK) and Rust 1.97.1.
     runs-on: macos-26
@@ -40,6 +41,14 @@ jobs:
       # for the app itself; the worker's C++ would take the runner's own macOS
       # version without it, and then not start on an older Mac.
       MACOSX_DEPLOYMENT_TARGET: "14.0"
+      # Intel half (owner decision, Dec 12, 2026: one universal Mac file). The x86_64 build is
+      # cross-compiled on this arm64 runner, so CMake turns GGML_NATIVE off and ggml would use no
+      # AVX. Every Intel Mac that runs macOS 14 has AVX2, FMA and F16C. whisper-rs-sys passes
+      # GGML_* from the environment to CMake; the arm64 half ignores these x86 options.
+      GGML_AVX: "ON"
+      GGML_AVX2: "ON"
+      GGML_FMA: "ON"
+      GGML_F16C: "ON"
     steps:
       - uses: actions/checkout@v4
 
@@ -66,11 +75,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.97.1"
-          targets: aarch64-apple-darwin
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          key: universal
 
       - uses: pnpm/action-setup@v4
         with:
@@ -98,22 +108,29 @@ jobs:
       - name: Fetch the speech model to bundle
         run: scripts/fetch-speech-model.sh
 
-      # Same order as scripts/build-macos.sh: the worker, then `tauri build`.
-      - name: Build the local-LLM worker
-        run: cargo build --release -p whimpr-llm-worker
+      # Same order as scripts/build-macos.sh: the worker, then `tauri build`. Both for arm64 and
+      # x86_64; lipo makes one universal worker.
+      - name: Build the local-LLM worker (arm64 + x86_64)
+        run: |
+          set -euo pipefail
+          cargo build --release -p whimpr-llm-worker --target aarch64-apple-darwin
+          cargo build --release -p whimpr-llm-worker --target x86_64-apple-darwin
+          mkdir -p target/universal-apple-darwin/release
+          lipo -create -output target/universal-apple-darwin/release/whimpr-llm-worker \
+            target/aarch64-apple-darwin/release/whimpr-llm-worker target/x86_64-apple-darwin/release/whimpr-llm-worker
 
-      - name: Build the app (unsigned)
+      - name: Build the app (unsigned, universal)
         env:
           PUBLIK_APP_TOKEN: ${{ secrets.PUBLIK_APP_TOKEN }}
         run: |
           cd src-tauri
-          ../ui/node_modules/.bin/tauri build --bundles app --config tauri.bundled-model.conf.json
+          ../ui/node_modules/.bin/tauri build --target universal-apple-darwin --bundles app --config tauri.bundled-model.conf.json
 
       - name: Add the worker, check the bundle, pack it
         run: |
           set -euo pipefail
-          APP=target/release/bundle/macos/WhimprFlow.app
-          cp target/release/whimpr-llm-worker "$APP/Contents/MacOS/whimpr-llm-worker"
+          APP=target/universal-apple-darwin/release/bundle/macos/WhimprFlow.app
+          cp target/universal-apple-darwin/release/whimpr-llm-worker "$APP/Contents/MacOS/whimpr-llm-worker"
           WANT="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           GOT="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
           [ "$GOT" = "$WANT" ] || { echo "::error::the bundle says version $GOT, Cargo.toml says $WANT"; exit 1; }
@@ -121,22 +138,31 @@ jobs:
           # Counted, never printed (same check as scripts/verify-macos.sh).
           TOKENS="$(strings "$APP/Contents/MacOS/whimpr-tauri" | grep -oE 'pat_whimprflow_[a-z0-9]{32}' | sort -u | wc -l | tr -d ' ')"
           [ "$TOKENS" = "1" ] || { echo "::error::expected one publik app token in the binary, found $TOKENS"; exit 1; }
+          # Every Mach-O file in the app holds both halves.
+          while IFS= read -r -d '' f; do
+            if file -b "$f" | grep -q "Mach-O"; then
+              ARCHS="$(lipo -archs "$f")"
+              case " $ARCHS " in *" arm64 "*) ;; *) echo "::error::${f#"$APP/"} has no arm64 code ($ARCHS)"; exit 1 ;; esac
+              case " $ARCHS " in *" x86_64 "*) ;; *) echo "::error::${f#"$APP/"} has no x86_64 code ($ARCHS)"; exit 1 ;; esac
+              echo "${f#"$APP/"}: $ARCHS"
+            fi
+          done < <(find "$APP/Contents" -type f -print0)
           echo "version $GOT, architectures: $(lipo -archs "$APP/Contents/MacOS/whimpr-tauri")"
           for BIN in whimpr-tauri whimpr-llm-worker; do echo "$BIN:"; vtool -show-build "$APP/Contents/MacOS/$BIN" | grep -E 'minos|sdk'; done
           find "$APP" -type f | sed "s|^$APP/||" | sort
-          ditto -c -k --keepParent "$APP" WhimprFlow-macos-arm64-unsigned.app.zip
+          ditto -c -k --keepParent "$APP" WhimprFlow-macos-universal-unsigned.app.zip
 
       - name: Upload the unsigned app
         uses: actions/upload-artifact@v4
         with:
-          name: whimprflow-macos-arm64-unsigned
-          path: WhimprFlow-macos-arm64-unsigned.app.zip
+          name: whimprflow-macos-universal-unsigned
+          path: WhimprFlow-macos-universal-unsigned.app.zip
           compression-level: 0
           retention-days: 7
           if-no-files-found: error
 
       - name: Usage counts check (start the unsigned app on the runner)
-        run: python3 .github/scripts/publik-telemetry-smoke.py target/release/bundle/macos/WhimprFlow.app/Contents/MacOS/whimpr-tauri telemetry-smoke-macos.json
+        run: python3 .github/scripts/publik-telemetry-smoke.py target/universal-apple-darwin/release/bundle/macos/WhimprFlow.app/Contents/MacOS/whimpr-tauri telemetry-smoke-macos.json
 
       - name: Upload the check result
         if: always()
@@ -144,6 +170,61 @@ jobs:
         with:
           name: telemetry-smoke-macos
           path: telemetry-smoke-macos.json
+          retention-days: 7
+
+      # The speech-to-text check of the Intel job: the whisper engine of the app, x86_64 build.
+      - name: Build the x86_64 speech-to-text check
+        run: cargo build --release -p whimpr-asr --example transcribe --target x86_64-apple-darwin
+
+      - name: Upload the x86_64 speech-to-text check
+        uses: actions/upload-artifact@v4
+        with:
+          name: whimprflow-transcribe-x86_64
+          path: target/x86_64-apple-darwin/release/examples/transcribe
+          retention-days: 7
+          if-no-files-found: error
+
+  # The x86_64 half of the universal app on a real Intel Mac: the app starts and stays up (usage
+  # counts check), and the app's whisper engine turns speech into the right words.
+  macos-intel:
+    name: macOS Intel (x86_64 half of the universal app)
+    needs: macos
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: whimprflow-macos-universal-unsigned
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: whimprflow-transcribe-x86_64
+
+      - name: Speech to text on Intel (the model inside the app)
+        run: |
+          set -euo pipefail
+          uname -m; sysctl -n machdep.cpu.brand_string; sw_vers -productVersion
+          ditto -x -k WhimprFlow-macos-universal-unsigned.app.zip unpacked
+          APP=unpacked/WhimprFlow.app
+          file "$APP/Contents/MacOS/whimpr-tauri" "$APP/Contents/MacOS/whimpr-llm-worker"
+          say -o speech.wav --file-format=WAVE --data-format=LEI16@16000 "I need to call the bank on Friday."
+          chmod +x transcribe
+          START=$(python3 -c 'import time; print(time.time())')
+          ./transcribe "$APP/Contents/Resources/models/ggml-base.en.bin" speech.wav | tee transcript.txt
+          python3 -c "import time,sys; print('speech to text: %.1f s' % (time.time()-float(sys.argv[1])))" "$START"
+          grep -qi "bank" transcript.txt || { echo "::error::the x86_64 speech-to-text did not hear the words"; exit 1; }
+
+      - name: Usage counts check (start the x86_64 app)
+        run: python3 .github/scripts/publik-telemetry-smoke.py unpacked/WhimprFlow.app/Contents/MacOS/whimpr-tauri telemetry-smoke-macos-intel.json
+
+      - name: Upload the check result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: telemetry-smoke-macos-intel
+          path: telemetry-smoke-macos-intel.json
           retention-days: 7
 
   # Same steps as .github/workflows/windows.yml, without the release upload.

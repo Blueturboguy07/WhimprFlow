@@ -17,7 +17,13 @@ impl WhisperEngine {
         let path = model_path
             .to_str()
             .ok_or_else(|| anyhow::anyhow!("model path is not valid UTF-8"))?;
-        let ctx = WhisperContext::new_with_params(path, WhisperContextParameters::default())
+        #[allow(unused_mut)]
+        let mut params = WhisperContextParameters::default();
+        // Intel Macs: whisper.cpp's Metal code is made for Apple GPUs. On an Intel Mac (and on an
+        // Intel Mac VM with no GPU) the CPU path with AVX2 is the safe one.
+        #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+        params.use_gpu(false);
+        let ctx = WhisperContext::new_with_params(path, params)
             .map_err(|e| anyhow::anyhow!("failed to load whisper model: {e}"))?;
         Ok(Self { ctx })
     }
