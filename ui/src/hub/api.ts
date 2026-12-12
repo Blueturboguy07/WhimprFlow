@@ -38,6 +38,8 @@ export interface Settings {
   publik_claim_url: string;
   publik_starter_micros: number;
   publik_cta_pending: boolean;
+  // The person accepted that local cleanup has a lower quality (the box before the first use of Local).
+  local_cleanup_accepted: boolean;
 }
 
 // Mirrors `permissions::Grant` in src-tauri. A bare boolean couldn't tell
@@ -147,6 +149,7 @@ export const DEFAULT_SETTINGS: Settings = {
   publik_claim_url: "",
   publik_starter_micros: 0,
   publik_cta_pending: false,
+  local_cleanup_accepted: false,
 };
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -250,6 +253,78 @@ export async function onAsrModel(cb: (m: AsrModel) => void): Promise<() => void>
   try {
     const { listen } = await import("@tauri-apps/api/event");
     return await listen<AsrModel>("whimpr://asr-model", (e) => cb(e.payload));
+  } catch {
+    return () => {};
+  }
+}
+
+// Local cleanup (a small model on this computer). Mirrors `local_llm::LocalStatus` in src-tauri.
+export type LocalCleanupState =
+  | { state: "not_accepted" }
+  | { state: "needs_download" }
+  | { state: "downloading"; received: number; total: number }
+  | { state: "idle" }
+  | { state: "starting" }
+  | { state: "ready" }
+  | { state: "too_weak"; message: string }
+  | { state: "failed"; message: string };
+
+export type LocalCleanup = LocalCleanupState & {
+  accepted: boolean;
+  model_name: string;
+  model_bytes: number;
+  license: string;
+};
+
+export const DEFAULT_LOCAL_CLEANUP: LocalCleanup = {
+  state: "not_accepted",
+  accepted: false,
+  model_name: "",
+  model_bytes: 0,
+  license: "",
+};
+
+export async function getLocalCleanup(): Promise<LocalCleanup> {
+  try {
+    return await invoke<LocalCleanup>("local_cleanup_status");
+  } catch {
+    return DEFAULT_LOCAL_CLEANUP;
+  }
+}
+
+// The person accepted the box (or asked to download again): Rust downloads the model when it is
+// not here, then picks Local. Follow along with onLocalCleanup.
+export async function acceptLocalCleanup(): Promise<LocalCleanup> {
+  try {
+    return await invoke<LocalCleanup>("local_cleanup_accept");
+  } catch {
+    return DEFAULT_LOCAL_CLEANUP;
+  }
+}
+
+export async function cancelLocalCleanup(): Promise<LocalCleanup> {
+  try {
+    return await invoke<LocalCleanup>("local_cleanup_cancel");
+  } catch {
+    return DEFAULT_LOCAL_CLEANUP;
+  }
+}
+
+// Every change, including download progress (about 5 per second).
+export async function onLocalCleanup(cb: (l: LocalCleanup) => void): Promise<() => void> {
+  try {
+    const { listen } = await import("@tauri-apps/api/event");
+    return await listen<LocalCleanup>("whimpr://local-cleanup", (e) => cb(e.payload));
+  } catch {
+    return () => {};
+  }
+}
+
+// Rust changed Settings by itself (Local was picked after its download): read them again.
+export async function onSettingsChanged(cb: () => void): Promise<() => void> {
+  try {
+    const { listen } = await import("@tauri-apps/api/event");
+    return await listen("whimpr://settings-changed", () => cb());
   } catch {
     return () => {};
   }

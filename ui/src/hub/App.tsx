@@ -22,6 +22,8 @@ import {
   downloadAsrModel,
   onAsrModel,
   onAsrModelPrompt,
+  onLocalCleanup,
+  onSettingsChanged,
   getPublikStatus,
   onPermissions,
   onPublik,
@@ -270,6 +272,25 @@ export function App() {
     return () => {
       gone = true;
       stop?.();
+    };
+  }, [reloadSettings]);
+
+  // Local cleanup: Rust picks Local by itself once its model is downloaded, and the "a local engine works" status
+  // changes with it. Read both again on every change.
+  useEffect(() => {
+    const stops: (() => void)[] = [];
+    let gone = false;
+    const keep = (u: () => void) => (gone ? u() : stops.push(u));
+    void onSettingsChanged(() => {
+      void reloadSettings();
+      refreshRef.current();
+    }).then(keep);
+    void onLocalCleanup((l) => {
+      if (l.state === "ready" || l.state === "idle" || l.state === "too_weak" || l.state === "not_accepted") refreshRef.current();
+    }).then(keep);
+    return () => {
+      gone = true;
+      stops.forEach((u) => u());
     };
   }, [reloadSettings]);
 

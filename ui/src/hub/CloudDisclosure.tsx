@@ -99,7 +99,7 @@ export function CloudDisclosure({
       </p>
       <p style={{ color: theme.textBody, fontSize: 13, lineHeight: 1.5, margin: "8px 0 0" }}>
         <b>Cost.</b> Every request is priced per use at 50% of the model's published list price, from your publik balance
-        or plan. You can see every charge in the app and at publikhq.com.
+        or plan. Plans begin with a 7-day free trial. You can see every charge in the app and at publikhq.com.
       </p>
       <p style={{ color: theme.textBody, fontSize: 13, lineHeight: 1.5, margin: "8px 0 0" }}>
         <b>Where your words go.</b> Your transcript — never audio — goes through publik's servers to a shared model

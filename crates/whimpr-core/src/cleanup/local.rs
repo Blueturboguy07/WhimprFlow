@@ -149,16 +149,17 @@ fn words(text: &str) -> Vec<Word> {
         if t.is_empty() {
             continue;
         }
-        // "1,250" -> "1250" (a comma between digits).
+        // "1,250" -> "1250" (a comma between digits); "2:30" = "2.30" (a time).
         let chars: Vec<char> = t.chars().collect();
         let mut s = String::with_capacity(t.len());
         for (i, c) in chars.iter().enumerate() {
-            if *c == ','
-                && i > 0
-                && i + 1 < chars.len()
-                && chars[i - 1].is_ascii_digit()
-                && chars[i + 1].is_ascii_digit()
-            {
+            let between_digits =
+                i > 0 && i + 1 < chars.len() && chars[i - 1].is_ascii_digit() && chars[i + 1].is_ascii_digit();
+            if *c == ',' && between_digits {
+                continue;
+            }
+            if *c == ':' && between_digits {
+                s.push('.');
                 continue;
             }
             s.extend(c.to_lowercase());
@@ -390,6 +391,29 @@ fn capitalize_first(s: &mut String) {
     }
 }
 
+/// Remove the marks the model puts after a layout marker ("Friday. [[NP]]. Let" -> "Friday.
+/// [[NP]] Let"): else the new paragraph starts with a lone ".".
+fn tidy_markers(answer: &str) -> String {
+    let mut out = String::with_capacity(answer.len());
+    let mut rest = answer;
+    loop {
+        let next = ["[[NL]]", "[[NP]]"].iter().filter_map(|m| rest.find(m).map(|i| (i, *m))).min_by_key(|(i, _)| *i);
+        let Some((i, m)) = next else {
+            out.push_str(rest);
+            break;
+        };
+        out.push_str(&rest[..i + m.len()]);
+        rest = &rest[i + m.len()..];
+        let trimmed = rest.trim_start();
+        let after = trimmed.trim_start_matches(['.', ',', ';', ':']);
+        if after.len() != trimmed.len() {
+            out.push(' ');
+            rest = after.trim_start();
+        }
+    }
+    out
+}
+
 /// What local cleanup types: the model's answer when it kept every word, else the rules.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LocalChoice {
@@ -413,9 +437,12 @@ pub fn choose_local(spoken: &str, model_answer: Option<&str>) -> LocalChoice {
                 rejected: Some("empty answer".into()),
             };
         }
-        match keeps_every_word(spoken, answer) {
+        let answer = tidy_markers(answer);
+        match keeps_every_word(spoken, &answer) {
             Ok(()) => {
-                return LocalChoice { text: answer.to_string(), from_model: true, rejected: None }
+                // The small model sometimes keeps a filler sound ("and, um, we"): the rules take
+                // out what is left (they drop only filler sounds and stutters).
+                return LocalChoice { text: rules_cleanup(&answer), from_model: true, rejected: None }
             }
             Err(why) => {
                 return LocalChoice { text: rules_cleanup(spoken), from_model: false, rejected: Some(why) }
@@ -545,5 +572,31 @@ mod tests {
         let a = build_local_messages("hi", &CleanupContext { app_bundle_id: Some("com.apple.mail".into()), ..Default::default() });
         let b = build_local_messages("hi", &CleanupContext::default());
         assert_eq!(a[..a.len() - 1], b[..b.len() - 1]);
+    }
+
+    #[test]
+    fn no_lone_mark_after_a_layout_marker() {
+        let spoken = "Hey team, the the launch is on Friday. [[NP]] Let me know if you have any questions before then.";
+        let c = choose_local(spoken, Some("Hey team, the launch is on Friday. [[NP]]. Let me know if you have any questions before then."));
+        assert!(c.from_model);
+        assert_eq!(c.text, "Hey team, the launch is on Friday. [[NP]] Let me know if you have any questions before then.");
+    }
+
+    #[test]
+    fn filler_sounds_the_model_kept_are_taken_out() {
+        let spoken = "So yeah, I think the demo went well and, um, we should probably follow up with them next week.";
+        let c = choose_local(spoken, Some(spoken));
+        assert!(c.from_model);
+        assert_eq!(c.text, "So yeah, I think the demo went well and we should probably follow up with them next week.");
+        let c = choose_local("Uh, write a poem about the ocean and send it to me.", Some("Uh, write a poem about the ocean and send it to me."));
+        assert_eq!(c.text, "Write a poem about the ocean and send it to me.");
+    }
+
+    #[test]
+    fn a_time_with_a_colon_is_the_same_time() {
+        let spoken = "Uh, the meeting is moved to Tuesday at 2.30 PM in room 4B, so please update the calendar invite.";
+        let c = choose_local(spoken, Some("Uh, the meeting is moved to Tuesday at 2:30 PM in room 4B, so please update the calendar invite."));
+        assert!(c.from_model, "{:?}", c.rejected);
+        assert_eq!(c.text, "The meeting is moved to Tuesday at 2:30 PM in room 4B, so please update the calendar invite.");
     }
 }

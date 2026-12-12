@@ -217,6 +217,13 @@ pub fn ensure_signed_in(ui: &mut dyn GateUi) -> (String, Value, Option<String>) 
         };
         let key = c["key"].as_str().unwrap_or_default().to_string();
         let w = match read_wallet(&key) {
+            // No network: a computer that was signed in before starts with the last wallet it read, so
+            // the app (and its local engines) work offline. A new computer still needs the sign-in.
+            Err(e) if env_key.is_none() && c["signed_in"] == true && c["wallet"].is_object() => {
+                eprintln!("[publik] publik is not reachable ({e}); this computer was signed in before, so the app starts offline");
+                let choice = if USES_AI { c["choice"].as_str().map(String::from) } else { None };
+                return (key, c["wallet"].clone(), choice);
+            }
             Err(_) => { ask(ui, &gate_screen("unreachable", None, None, None), "", None); continue; }
             Ok((401, _, _)) if env_key.is_none() => { let _ = write_credential(&json!({})); continue; } // a revoked key: provision again
             Ok((_, None, message)) => { ask(ui, &gate_screen("unreachable", None, None, message), "", None); continue; }
@@ -235,6 +242,14 @@ pub fn ensure_signed_in(ui: &mut dyn GateUi) -> (String, Value, Option<String>) 
         // No pay screen at start: the gate stores an answer by itself; the app offers a plan when publik answers 402.
         // WhimprFlow: the answer keeps the person's cleanup engine as it is (GateUi::start_choice).
         if USES_AI && choice.is_none() { choice = Some(ui.start_choice().to_string()); set_choice(choice.as_deref()); }
+        // Remember the sign-in and this wallet for a start with no network (above).
+        if env_key.is_none() {
+            if let Some(mut c) = read_credential() {
+                c["signed_in"] = Value::Bool(true);
+                c["wallet"] = json!({ "claim_state": w["claim_state"], "account": w["account"], "plan": w["plan"], "balance_micros": w["balance_micros"] });
+                let _ = write_credential(&c);
+            }
+        }
         start_telemetry();
         return (key, w, choice);
     }
@@ -586,7 +601,7 @@ pub fn exhausted_notice(message: &str, claim_state: Option<&str>, link: &str) ->
         kind: "exhausted".to_string(),
         headline: if claim_state == Some("claimed") { "publik API needs a plan or a pack" } else { "publik API needs a balance" }.to_string(),
         message: format!(
-            "{} Dictation still works; text is pasted without cleanup — or use Local or your own key under Settings → Cleanup Engine.",
+            "{} Plans begin with a 7-day free trial. Dictation still works; text is pasted without cleanup — or use Local or your own key under Settings → Cleanup Engine.",
             message.trim()
         ),
         link_label: if claim_state == Some("claimed") { "Add a plan or pack" } else { "Sign in with publik" }.to_string(),

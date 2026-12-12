@@ -22,7 +22,6 @@ static CLOCK: OnceLock<Instant> = OnceLock::new();
 static RECORDING: AtomicBool = AtomicBool::new(false);
 static CAPTURE: OnceLock<Mutex<Option<whimpr_audio::CaptureHandle>>> = OnceLock::new();
 static ASR: OnceLock<Arc<whimpr_asr::WhisperEngine>> = OnceLock::new();
-static LOCAL: OnceLock<Mutex<Option<crate::local_llm::LocalWorker>>> = OnceLock::new();
 static OPENAI: OnceLock<Mutex<Option<whimpr_cleanup::OpenAiProvider>>> = OnceLock::new();
 static ANTHROPIC: OnceLock<Mutex<Option<whimpr_cleanup::AnthropicProvider>>> = OnceLock::new();
 static SETTINGS: OnceLock<Mutex<whimpr_core::Settings>> = OnceLock::new();
@@ -193,25 +192,19 @@ fn clean_transcript(raw: &str) -> String {
         app_bundle_id: foreground_app(),
         ..Default::default()
     };
-    let run_local = || -> Option<anyhow::Result<String>> {
-        LOCAL.get().and_then(|m| {
-            m.lock().unwrap().as_mut().map(|w| {
-                let messages = whimpr_core::cleanup::build_messages(&raw_norm, &ctx);
-                w.cleanup(&messages)
-            })
-        })
-    };
+    // Local: the small model on this computer (local_llm.rs).
+    if matches!(settings.cleanup_mode, CleanupMode::Local) {
+        let (text, _why) = crate::local_llm::clean(&raw_norm, &ctx);
+        return whimpr_core::cleanup::post_process(&text);
+    }
     let result = match settings.cleanup_mode {
         CleanupMode::OpenAi => OPENAI
             .get()
-            .and_then(|m| m.lock().unwrap().as_ref().map(|p| p.cleanup(&raw_norm, &ctx)))
-            .or_else(run_local),
+            .and_then(|m| m.lock().unwrap().as_ref().map(|p| p.cleanup(&raw_norm, &ctx))),
         CleanupMode::Anthropic => ANTHROPIC
             .get()
-            .and_then(|m| m.lock().unwrap().as_ref().map(|p| p.cleanup(&raw_norm, &ctx)))
-            .or_else(run_local),
-        CleanupMode::Local => run_local(),
-        CleanupMode::Raw => None,
+            .and_then(|m| m.lock().unwrap().as_ref().map(|p| p.cleanup(&raw_norm, &ctx))),
+        _ => None,
     };
     match result {
         Some(Ok(cleaned)) => {
@@ -390,7 +383,6 @@ pub fn install(app: AppHandle) {
     let _ = STATS.set(Mutex::new(whimpr_core::StatsStore::load(&stats_path())));
     let _ = OPENAI.set(Mutex::new(None));
     let _ = ANTHROPIC.set(Mutex::new(None));
-    let _ = LOCAL.set(Mutex::new(None));
 
     // Ensure support dirs exist
     let _ = std::fs::create_dir_all(&support_dir());
@@ -422,14 +414,6 @@ pub fn install(app: AppHandle) {
         }
     });
 
-    // Start the local cleanup worker
-    std::thread::spawn(|| {
-        if let Some(w) = crate::local_llm::spawn_default() {
-            if let Some(slot) = LOCAL.get() {
-                *slot.lock().unwrap() = Some(w);
-            }
-        }
-    });
 
     // Start the global keyboard listener for push-to-talk
     let settings = current_settings_inner();

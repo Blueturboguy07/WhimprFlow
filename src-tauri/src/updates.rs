@@ -242,6 +242,7 @@ fn ask_to_restart(app: &AppHandle, version: &str) {
 /// Installs a package that is not installed yet, then restarts into the new version.
 /// Windows: the installer closes and reopens the app, so this does not return on success.
 fn restart_into_update(app: &AppHandle) -> Result<(), String> {
+    crate::local_llm::shutdown();
     if pending_install() {
         install_pending(app)?;
     }

@@ -12,6 +12,7 @@ mod autolearn;
 mod diag;
 mod hotkey;
 mod local_llm;
+mod move_app;
 mod paste;
 mod permissions;
 mod publik;
@@ -156,11 +157,17 @@ fn get_settings() -> whimpr_core::Settings {
 }
 
 #[tauri::command]
-fn set_settings(app: tauri::AppHandle, settings: whimpr_core::Settings) {
+fn set_settings(app: tauri::AppHandle, mut settings: whimpr_core::Settings) {
+    let current = hotkey::current_settings();
+    // The answer to the local cleanup box is kept: a Hub copy of Settings read before the answer
+    // must not undo it (the box does not come back).
+    settings.local_cleanup_accepted |= current.local_cleanup_accepted;
     // Settings → Cleanup Engine is the same answer the sign-in gate stores:
     // keep the two in step, so the next start keeps the engine picked here.
-    publik::sync_choice(&hotkey::current_settings(), &settings);
+    publik::sync_choice(&current, &settings);
     hotkey::update_settings(settings);
+    // The local cleanup worker runs only while Local is picked.
+    local_llm::refresh();
     // The hands-free hotkey may have changed — re-register it from the new
     // settings so a customized combo takes effect without a relaunch.
     apply_hands_free_shortcut(&app);
@@ -227,8 +234,9 @@ struct StatusReport {
     has_anthropic_key: bool,
     /// A publik API key is present (env, keychain, or the convention file).
     has_publik_key: bool,
-    /// The on-device cleanup worker AND a model are on disk — when false,
-    /// "Local" pastes the transcript as spoken and Settings says so.
+    /// Local cleanup can run: the person accepted it, the model is on disk and this computer can
+    /// run it (`local_llm::usable`). When false, "Local" types the words as they were said and
+    /// Settings says why.
     local_model_present: bool,
     /// `std::env::consts::OS` ("macos", "windows", "linux"): the Hub words its
     /// instructions per platform from this.
@@ -261,7 +269,7 @@ fn get_status() -> StatusReport {
         has_openai_key: has_key("openai_api_key"),
         has_anthropic_key: has_key("anthropic_api_key"),
         has_publik_key: publik::read_key().is_some(),
-        local_model_present: local_llm::worker_bin_path().is_some() && local_llm::model_path().exists(),
+        local_model_present: local_llm::usable(),
         platform: std::env::consts::OS,
         push_to_talk_label: push_to_talk_label(),
     }
@@ -511,7 +519,10 @@ fn start_app(app: &tauri::AppHandle, (_key, wallet, choice): publik_gate::Gate) 
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show_hub(app),
             "updates" => updates::check_now(app),
-            "quit" => app.exit(0),
+            "quit" => {
+                local_llm::shutdown();
+                app.exit(0)
+            }
             _ => {}
         });
     if let Some(icon) = app.default_window_icon().cloned() {
@@ -521,6 +532,8 @@ fn start_app(app: &tauri::AppHandle, (_key, wallet, choice): publik_gate::Gate) 
 
     publik::apply_choice(choice.as_deref());
     publik::remember_wallet(&wallet);
+    // Local cleanup: start its worker when Local is the picked engine (after the gate's answer).
+    local_llm::init(app);
     Ok(())
 }
 
@@ -576,6 +589,9 @@ pub fn run() {
             get_last_error,
             asr_model::asr_model_status,
             asr_model::download_asr_model,
+            local_llm::local_cleanup_status,
+            local_llm::local_cleanup_accept,
+            local_llm::local_cleanup_cancel,
             request_microphone,
             request_accessibility,
             request_input_monitoring,
@@ -608,11 +624,16 @@ pub fn run() {
             // `active_session` every 30 minutes; off with DO_NOT_TRACK=1; see the
             // README, "Usage counts"). Then start_app builds the app's own windows.
             publik::adopt_keychain_key();
-            publik_gate::run(app.handle().clone(), |handle, gate| {
-                if let Err(e) = start_app(handle, gate) {
-                    eprintln!("[whimpr] could not start: {e}");
-                    handle.exit(1);
-                }
+            // macOS: a copy outside the Applications folder cannot install updates; it asks once
+            // to move itself there (move_app.rs), then the gate runs.
+            let handle = app.handle().clone();
+            move_app::offer_then(app.handle(), move || {
+                publik_gate::run(handle, |handle, gate| {
+                    if let Err(e) = start_app(handle, gate) {
+                        eprintln!("[whimpr] could not start: {e}");
+                        handle.exit(1);
+                    }
+                });
             });
             Ok(())
         })

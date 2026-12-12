@@ -91,7 +91,8 @@ function Shot([string]$name) {
   } catch { Write-Host "screenshot $name failed: $_" }
 }
 function Click-Center($el) { $r = $el.Current.BoundingRectangle; [Mouse]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) }
-function Installed-Exe { Get-ChildItem (Join-Path $env:LOCALAPPDATA "WhimprFlow") -Filter *.exe -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike "uninstall*" } | Select-Object -First 1 }
+# The app by name: from 0.2.13 the folder also holds whimpr-llm-worker.exe (local cleanup).
+function Installed-Exe { Get-Item (Join-Path $env:LOCALAPPDATA "WhimprFlow\whimpr-tauri.exe") -ErrorAction SilentlyContinue }
 function Disk-Version { $e = Installed-Exe; if ($e) { return $e.VersionInfo.ProductVersion } else { return "" } }
 function Reg-Version { $r = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like "WhimprFlow*" } | Select-Object -First 1; if ($r) { return $r.DisplayVersion } else { return "" } }
 function App-Procs { @(Get-Process -Name whimpr-tauri -ErrorAction SilentlyContinue) }

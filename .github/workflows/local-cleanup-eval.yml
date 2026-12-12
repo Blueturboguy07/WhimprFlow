@@ -4,7 +4,7 @@
 # every word, the text the app would type, and the time (artifact eval-<os>-<model>).
 #
 # The models are Qwen2.5 Instruct GGUF files (Apache-2.0) from Qwen's own Hugging Face pages,
-# pinned to a commit and checked by SHA-256 (the same values as src-tauri/src/local_model.rs).
+# pinned to a commit and checked by SHA-256 (the same values as src-tauri/src/local_llm.rs).
 
 name: local cleanup check
 
@@ -17,6 +17,11 @@ on:
       - "tests/local-cleanup/**"
       - ".github/workflows/local-cleanup-eval.yml"
   workflow_dispatch:
+    inputs:
+      models:
+        description: 'JSON list of models, e.g. ["qwen2.5-0.5b","qwen2.5-1.5b"]'
+        required: false
+        default: '["qwen2.5-0.5b"]'
 
 permissions:
   contents: read
@@ -26,9 +31,13 @@ jobs:
     name: ${{ matrix.os }} / ${{ matrix.model }}
     strategy:
       fail-fast: false
+      # At most two cloud Macs at a time for this check (the Mac runners are shared).
+      max-parallel: 3
       matrix:
         os: [macos-26, macos-15-intel, windows-latest]
-        model: [qwen2.5-0.5b, qwen2.5-1.5b]
+        # The app ships Qwen2.5 0.5B (src-tauri/src/local_llm.rs). 1.5B was checked on Dec 12 too
+        # (run 49004754717): slower, and its answers were kept less often.
+        model: ${{ fromJSON(inputs.models || '["qwen2.5-0.5b"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:

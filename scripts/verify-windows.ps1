@@ -209,8 +209,8 @@ $p = Start-Process -FilePath $Installer -ArgumentList '/S' -Wait -PassThru
 if ($p.ExitCode -eq 0) { Pass "silent install exited 0" } else { Fail "silent install exited $($p.ExitCode)" }
 
 $InstallDir = Join-Path $env:LOCALAPPDATA 'WhimprFlow'
-$exeItem = Get-ChildItem $InstallDir -Filter '*.exe' -ErrorAction SilentlyContinue |
-  Where-Object { $_.Name -notmatch 'uninstall' } | Select-Object -First 1
+# The app by name: the folder also holds whimpr-llm-worker.exe (local cleanup, 0.2.13+).
+$exeItem = Get-Item (Join-Path $InstallDir 'whimpr-tauri.exe') -ErrorAction SilentlyContinue
 if (-not $exeItem) { Fail "no app .exe in $InstallDir"; exit 1 }
 $script:Exe = $exeItem.FullName
 Pass "installed $($script:Exe)"

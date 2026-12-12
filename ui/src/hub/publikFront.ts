@@ -10,7 +10,7 @@ export const PUBLIK_FRONT = {
   // the setup screen on macOS has little room: one line, then the button; the button opens the full card (cost, data)
   short: "No key needed. publik API cleans up your words before they are typed.",
   cost:
-    "Pay per use from your publik balance or plan. You can see every charge in the app and at publikhq.com.",
+    "Pay per use from your publik balance or plan (plans begin with a 7-day free trial). You can see every charge in the app and at publikhq.com.",
   data: "Your transcript (never audio) goes through publik's servers to a shared model account. publik never trains on it and does not store it.",
   button: "Connect publik",
   // This computer is already linked to a publik account (the sign-in at start): the button only turns cleanup on.
@@ -23,7 +23,7 @@ export const PUBLIK_FRONT = {
 
 /** The Help tip "Pick a cleanup engine": publik first, in the card's words. */
 export function cleanupEngineTip(keychain: string): string {
-  return `${PUBLIK_FRONT.title}. ${PUBLIK_FRONT.lead} Under Settings → Cleanup Engine, press ${PUBLIK_FRONT.button}. ${PUBLIK_FRONT.cost} You can also paste exactly what you said (Raw or Local: WhimprFlow has no cleanup model for this computer yet), or use your own OpenAI or Anthropic key ("Use my own key"). Keys are stored in your ${keychain}.`;
+  return `${PUBLIK_FRONT.title}. ${PUBLIK_FRONT.lead} Under Settings → Cleanup Engine, press ${PUBLIK_FRONT.button}. ${PUBLIK_FRONT.cost} You can also pick Local: a small model on this computer, with no account and no internet after a one-time download, and a lower quality. Or paste exactly what you said (Raw), or use your own OpenAI or Anthropic key ("Use my own key"). Keys are stored in your ${keychain}.`;
 }
 
 // ------------------------------------------------------------------ "Not now", one flag for Home, setup and Settings
@@ -94,7 +94,7 @@ export function publikFront(settings: Pick<Settings, "cleanup_mode">, publik: Fr
 
 const NOT_RUNNING: Record<Settings["cleanup_mode"], string> = {
   publik: "publik API is picked, but it is not connected yet",
-  local: "Local is picked, and WhimprFlow has no cleanup model for this computer yet",
+  local: "Local is picked, and local cleanup is not set up on this computer yet",
   raw: "",
   open_ai: "OpenAI is picked, but no OpenAI key is saved",
   anthropic: "Anthropic is picked, but no Anthropic key is saved",

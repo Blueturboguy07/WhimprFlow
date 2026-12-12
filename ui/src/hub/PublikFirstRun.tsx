@@ -35,8 +35,8 @@ export function PublikFirstRun({ card, onSettled }: { card: FirstRunCard; onSett
         </Button>
       </div>
       <div style={{ fontSize: 12, color: theme.textMuted, marginTop: 10 }}>
-        "{card.later_label}" changes nothing; you can link this computer or pick a plan any time from this card in
-        Settings.
+        "{card.later_label}" changes nothing; you can link this computer or pick a plan (plans begin with a 7-day free trial) any
+        time from this card in Settings.
       </div>
     </Card>
   );

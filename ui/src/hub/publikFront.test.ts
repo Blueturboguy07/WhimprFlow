@@ -65,7 +65,7 @@ test("the badge names the engine that works now, never Local next to 'runs on pu
 });
 
 test("the card's 'Now:' line says which engine is picked and why it cannot run, so the card and the picker agree", () => {
-  assert.equal(frontNow({ cleanup_mode: "local" }, fresh, noKeys), "Now: Local is picked, and WhimprFlow has no cleanup model for this computer yet. Your words are typed exactly as you said them.");
+  assert.equal(frontNow({ cleanup_mode: "local" }, fresh, noKeys), "Now: Local is picked, and local cleanup is not set up on this computer yet. Your words are typed exactly as you said them.");
   assert.match(frontNow({ cleanup_mode: "open_ai" }, fresh, noKeys) ?? "", /^Now: OpenAI is picked, but no OpenAI key is saved\./);
   assert.match(frontNow({ cleanup_mode: "publik" }, fresh, noKeys) ?? "", /^Now: publik API is picked, but it is not connected yet\./);
   assert.equal(frontNow({ cleanup_mode: "local" }, fresh, withModel), null, "no card, no line");

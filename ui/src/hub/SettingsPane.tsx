@@ -6,7 +6,9 @@ import { CloudDisclosure } from "./CloudDisclosure";
 import { PublikFirstRun } from "./PublikFirstRun";
 import { frontNow, ownKeysChoice, ownKeysOpen, publikFront, setFrontLater, setOwnKeysChoice } from "./publikFront";
 import { useFrontLater } from "./PublikFrontCard";
+import { LocalCleanupBox, LocalCleanupStatus, localReady, useLocalCleanup } from "./LocalCleanup";
 import {
+  acceptLocalCleanup,
   publikAcceptDisclosure,
   publikForgetKey,
   publikOpenLink,
@@ -27,7 +29,7 @@ const ASR_MODES: { value: AsrMode; label: string; hint: string }[] = [
   {
     value: "publik",
     label: "publik API",
-    hint: "A hosted speech model on your publik balance, with no key to paste and no model on this computer. It costs $0.006 for each minute of speech. Your recorded audio goes through publik's servers to the model; publik never trains on it and does not store it. With no connection or no balance, the model on this computer does the work.",
+    hint: "A hosted speech model on your publik balance or plan (plans begin with a 7-day free trial), with no key to paste and no model on this computer. It is charged by the minute of speech. Your recorded audio goes through publik's servers to the model; publik never trains on it and does not store it. With no connection or no balance, the model on this computer does the work.",
   },
   {
     value: "local",
@@ -48,9 +50,13 @@ const MODES: { value: CleanupMode; label: string; hint: string }[] = [
   {
     value: "publik",
     label: "publik API",
-    hint: "Cloud cleanup on your publik balance or plan — priced per use at 50% of the model's published list price. Your transcript (never audio) goes through publik's servers to a shared model account; publik never trains on it and does not store it.",
+    hint: "Cloud cleanup on your publik balance or plan (plans begin with a 7-day free trial), priced per use at 50% of the model's published list price. Your transcript (never audio) goes through publik's servers to a shared model account; publik never trains on it and does not store it.",
   },
-  { value: "local", label: "Local", hint: "Cleanup on this computer. WhimprFlow has no cleanup model for this yet, so with Local your words are typed as you said them." },
+  {
+    value: "local",
+    label: "Local",
+    hint: "Cleanup on this computer with a small model: no account, no key and no internet after a one-time download. Its quality is lower than publik API: it takes out filler words and adds punctuation, and when it is not sure, it types your words as you said them.",
+  },
   { value: "raw", label: "Raw", hint: "Paste exactly what you said" },
   { value: "open_ai", label: "OpenAI", hint: "Cloud cleanup via OpenAI (or an OpenAI-compatible API like OpenRouter — set the base URL below)" },
   { value: "anthropic", label: "Anthropic", hint: "Cloud cleanup via Claude" },
@@ -333,8 +339,8 @@ function PublikCard({
         <div style={{ fontSize: 12.5, color: palette.error, marginTop: 6 }}>
           <b>{anonymous ? "publik API needs a balance." : "publik API needs a plan or a pack."}</b>{" "}
           {anonymous
-            ? "Sign in to your publik account and pick a plan, or use your own key."
-            : "Your publik balance is too low. Add a plan or a pack, or use your own key."}{" "}
+            ? "Sign in to your publik account and pick a plan (plans begin with a 7-day free trial), or use your own key."
+            : "Your publik balance is too low. Start a plan (plans begin with a 7-day free trial), add a pack, or use your own key."}{" "}
           Dictation still works — text is pasted without cleanup.
         </div>
       )}
@@ -468,6 +474,24 @@ export function SettingsPane({
   onOwnKeysShown?: () => void;
 }) {
   const [showDisclosure, setShowDisclosure] = useState(false);
+  // Local cleanup: the box before the first use, and its download / start state.
+  const local = useLocalCleanup();
+  const [showLocalBox, setShowLocalBox] = useState(false);
+  // Local was clicked on a computer that cannot run it: say why under the picker.
+  const [localTried, setLocalTried] = useState(false);
+  const setUpLocal = () => {
+    setShowDisclosure(false);
+    if (local.state === "too_weak") {
+      setLocalTried(true);
+      return;
+    }
+    if (!local.accepted) {
+      setShowLocalBox(true);
+      return;
+    }
+    // Accepted before: download (again). The engine changes to Local when the model is here.
+    void acceptLocalCleanup();
+  };
   // The own-key fields start closed unless the person already uses their own key (publik first), or chose to see
   // them ("Use my own key instead", or the toggle): that choice is kept for the next visit.
   const [keysChoice, setKeysChoiceState] = useState<boolean | null>(ownKeysChoice);
@@ -563,7 +587,14 @@ export function SettingsPane({
               setShowDisclosure(true);
               return;
             }
+            // Picking Local the first time shows the box (the lower quality) instead of switching; the engine
+            // changes only when the model is on this computer (Rust picks Local then).
+            if (v === "local" && !localReady(local)) {
+              setUpLocal();
+              return;
+            }
             setShowDisclosure(false);
+            setShowLocalBox(false);
             onChange({ ...settings, cleanup_mode: v });
           }}
         />
@@ -571,10 +602,23 @@ export function SettingsPane({
           {MODES.find((m) => m.value === settings.cleanup_mode)?.hint}
         </div>
 
+        {showLocalBox && (
+          <LocalCleanupBox
+            local={local}
+            onAccept={() => {
+              setShowLocalBox(false);
+              void acceptLocalCleanup();
+            }}
+            onCancel={() => setShowLocalBox(false)}
+          />
+        )}
+        {!showLocalBox && (
+          <LocalCleanupStatus local={local} picked={settings.cleanup_mode === "local" || localTried} onSetUp={setUpLocal} />
+        )}
+
         {/* The front card above already says why Local cannot run ("Now: ..."); this line is for after "Not now". */}
-        {settings.cleanup_mode === "local" && !status.local_model_present && !showDisclosure && !frontShown && (
+        {settings.cleanup_mode === "local" && local.state === "not_accepted" && !showLocalBox && !showDisclosure && !frontShown && (
           <div style={{ fontSize: 12.5, color: theme.textMuted, marginTop: 10 }}>
-            WhimprFlow has no cleanup model for this computer yet, so with Local your words are typed as you said them.{" "}
             {publik.available && (
               <>
                 <a
@@ -586,7 +630,7 @@ export function SettingsPane({
                   }}
                   style={{ color: theme.accentDeep, fontWeight: 600 }}
                 >
-                  Turn on publik API →
+                  Or turn on publik API →
                 </a>{" "}
                 or add your own key below.
               </>

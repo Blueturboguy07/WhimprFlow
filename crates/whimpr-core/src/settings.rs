@@ -179,6 +179,11 @@ pub struct Settings {
     /// silent starter).
     #[serde(default)]
     pub publik_cta_pending: bool,
+    /// The person accepted that local cleanup has a lower quality than publik cleanup (the box
+    /// before the first use of Local). Remembered: the box does not come back. Until then,
+    /// Local types the words as they were said.
+    #[serde(default)]
+    pub local_cleanup_accepted: bool,
 }
 
 /// Version of the in-app publik disclosure copy. Bumping it re-shows the card.
@@ -217,6 +222,7 @@ impl Default for Settings {
             publik_claim_url: String::new(),
             publik_starter_micros: 0,
             publik_cta_pending: false,
+            local_cleanup_accepted: false,
         }
     }
 }
@@ -412,6 +418,7 @@ mod tests {
         assert_eq!(loaded.publik_claim_url, "");
         assert_eq!(loaded.publik_starter_micros, 0);
         assert!(!loaded.publik_cta_pending, "no card is owed before anything was provisioned");
+        assert!(!loaded.local_cleanup_accepted, "the local cleanup box was never answered");
     }
 
     #[test]

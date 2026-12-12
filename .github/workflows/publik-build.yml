@@ -114,10 +114,14 @@ jobs:
         run: |
           set -euo pipefail
           cargo build --release -p whimpr-llm-worker --target aarch64-apple-darwin
-          cargo build --release -p whimpr-llm-worker --target x86_64-apple-darwin
+          # x86_64: llama.cpp uses only the CPU features Rust is told about (llama-cpp-sys-2 turns
+          # GGML_NATIVE off), and without AVX2/FMA local cleanup is many times slower. Every Intel
+          # Mac that runs macOS 14 has them; the app checks again before it uses the worker.
+          RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+avx,+avx2,+fma,+f16c,+bmi2" \
+            cargo build --release -p whimpr-llm-worker --target x86_64-apple-darwin --target-dir target/worker-x86_64
           mkdir -p target/universal-apple-darwin/release
           lipo -create -output target/universal-apple-darwin/release/whimpr-llm-worker \
-            target/aarch64-apple-darwin/release/whimpr-llm-worker target/x86_64-apple-darwin/release/whimpr-llm-worker
+            target/aarch64-apple-darwin/release/whimpr-llm-worker target/worker-x86_64/x86_64-apple-darwin/release/whimpr-llm-worker
 
       - name: Build the app (unsigned, universal)
         env:
@@ -293,6 +297,19 @@ jobs:
         shell: bash
         run: scripts/fetch-speech-model.sh
 
+      # Local cleanup (0.2.13): the worker that runs the small model, next to whimpr-tauri.exe in the
+      # install folder (tauri.local-cleanup.windows.conf.json). AVX2/FMA as on Intel Macs: llama.cpp
+      # uses only the CPU features Rust is told about; the app checks the processor before it uses it.
+      # Its own target folder, so the app build does not rebuild with these flags.
+      - name: Build the local cleanup worker
+        shell: pwsh
+        env:
+          RUSTFLAGS: "-C target-feature=+avx,+avx2,+fma,+f16c,+bmi2"
+        run: |
+          cargo build --release -p whimpr-llm-worker --target-dir target\worker
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Item target\worker\release\whimpr-llm-worker.exe | Format-List Name, Length
+
       # With the update key, tauri build also writes <installer>.sig (tauri.updater.conf.json).
       #
       # Windows signing: Azure Artifact Signing, the same secret names as Iris (iris-release.yml).
@@ -329,7 +346,7 @@ jobs:
           } else {
             Write-Host 'Windows signing: no Azure signing account configured, so the installer stays unsigned.'
           }
-          ..\ui\node_modules\.bin\tauri.CMD build --config tauri.bundled-model.conf.json --config tauri.updater.conf.json @signing
+          ..\ui\node_modules\.bin\tauri.CMD build --config tauri.bundled-model.conf.json --config tauri.updater.conf.json --config tauri.local-cleanup.windows.conf.json @signing
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # The signature must verify against the pubkey in tauri.conf.json and name this version.
@@ -362,8 +379,10 @@ jobs:
           Write-Host "Installer: $installer"
           $p = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
           if ($p.ExitCode -ne 0) { Write-Host "::error::silent install exited $($p.ExitCode)"; exit 1 }
-          $exe = (Get-ChildItem (Join-Path $env:LOCALAPPDATA 'WhimprFlow') -Filter '*.exe' | Where-Object { $_.Name -notmatch 'uninstall' } | Select-Object -First 1).FullName
+          # The app by name: the install folder also holds whimpr-llm-worker.exe (local cleanup).
+          $exe = (Get-Item (Join-Path $env:LOCALAPPDATA 'WhimprFlow\whimpr-tauri.exe') -ErrorAction SilentlyContinue).FullName
           if (-not $exe) { Write-Host "::error::no app .exe after the install"; exit 1 }
+          if (-not (Test-Path (Join-Path $env:LOCALAPPDATA 'WhimprFlow\whimpr-llm-worker.exe'))) { Write-Host "::error::no local cleanup worker after the install"; exit 1 }
           python .github\scripts\publik-telemetry-smoke.py $exe telemetry-smoke-windows.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

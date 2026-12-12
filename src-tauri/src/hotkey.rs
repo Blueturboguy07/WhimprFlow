@@ -25,7 +25,7 @@ mod imp {
     use std::path::PathBuf;
     use super::DictEntryDto;
     use std::ptr::{null, null_mut};
-    use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
     use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
 
@@ -99,10 +99,19 @@ mod imp {
     /// Cleanup uses it to format for the medium (email vs. text vs. chat).
     static TARGET_APP: OnceLock<Mutex<Option<String>>> = OnceLock::new();
     static CAPTURE: OnceLock<Mutex<Option<whimpr_audio::CaptureHandle>>> = OnceLock::new();
+    /// The microphone start for a recording runs on its own thread (`StartCapture`). A key release
+    /// that comes before it is done must wait for it, not report "no audio" (the Windows fix of
+    /// Dec 12, `win::take_capture_handle`). START_GEN counts starts; GAVE_UP_GEN is the last start
+    /// that a stop or a cancel no longer waits for: when it comes late, it stops its own stream.
+    /// Both change only under the CAPTURE lock.
+    static START_GEN: AtomicU64 = AtomicU64::new(0);
+    static GAVE_UP_GEN: AtomicU64 = AtomicU64::new(0);
+    static STARTING: AtomicBool = AtomicBool::new(false);
+    /// Fn presses and releases, from the event tap to the Fn worker thread (`spawn_fn_worker`).
+    static FN_EVENTS: OnceLock<std::sync::mpsc::Sender<(bool, u64)>> = OnceLock::new();
     static OPENAI: OnceLock<Mutex<Option<whimpr_cleanup::OpenAiProvider>>> = OnceLock::new();
     static ANTHROPIC: OnceLock<Mutex<Option<whimpr_cleanup::AnthropicProvider>>> = OnceLock::new();
     static PUBLIK: OnceLock<Mutex<Option<whimpr_cleanup::PublikProvider>>> = OnceLock::new();
-    static LOCAL: OnceLock<Mutex<Option<crate::local_llm::LocalWorker>>> = OnceLock::new();
     /// The cloud speech-to-text engine (`Settings::asr_mode == Cloud`), rebuilt
     /// whenever the OpenAI key or the ASR base URL / model changes. `None` when
     /// Cloud mode isn't selected or no OpenAI-slot key is saved — the finalize
@@ -393,35 +402,25 @@ mod imp {
             app_bundle_id,
             ..Default::default()
         };
-        // Run the on-device model with the same prompt + per-app formatting.
-        let run_local = || -> Option<anyhow::Result<String>> {
-            LOCAL.get().and_then(|m| {
-                m.lock().unwrap().as_mut().map(|w| {
-                    // System prompt + few-shot demonstration turns + the transcript,
-                    // so the on-device model actually produces newlines/lists and
-                    // resolves self-corrections instead of just being told to.
-                    let messages = whimpr_core::cleanup::build_messages(raw, &ctx);
-                    w.cleanup(&messages)
-                })
-            })
-        };
-        // Selected provider, falling back to local when a cloud key can't be read
-        // (so cleanup still runs) — and Local mode uses the worker directly.
+        // Local: the small model on this computer (local_llm.rs). Its answer is used only when
+        // it kept every word that was said; else filler sounds and stutters go and nothing else.
+        if matches!(settings.cleanup_mode, CleanupMode::Local) {
+            let (text, why) = crate::local_llm::clean(raw, &ctx);
+            return (whimpr_core::cleanup::post_process(&text), why);
+        }
+        // The picked cloud provider. One with no key types the words as they were said (the
+        // local model is not used in its place: the person accepted it only for Local).
         let result: Option<anyhow::Result<String>> = match settings.cleanup_mode {
             CleanupMode::OpenAi => OPENAI
                 .get()
-                .and_then(|m| m.lock().unwrap().as_ref().map(|p| p.cleanup(raw, &ctx)))
-                .or_else(run_local),
+                .and_then(|m| m.lock().unwrap().as_ref().map(|p| p.cleanup(raw, &ctx))),
             CleanupMode::Anthropic => ANTHROPIC
                 .get()
-                .and_then(|m| m.lock().unwrap().as_ref().map(|p| p.cleanup(raw, &ctx)))
-                .or_else(run_local),
+                .and_then(|m| m.lock().unwrap().as_ref().map(|p| p.cleanup(raw, &ctx))),
             CleanupMode::Publik => PUBLIK
                 .get()
-                .and_then(|m| m.lock().unwrap().as_ref().map(|p| p.cleanup(raw, &ctx)))
-                .or_else(run_local),
-            CleanupMode::Local => run_local(),
-            CleanupMode::Raw => None,
+                .and_then(|m| m.lock().unwrap().as_ref().map(|p| p.cleanup(raw, &ctx))),
+            CleanupMode::Local | CleanupMode::Raw => None,
         };
         match result {
             Some(Ok(cleaned)) => {
@@ -459,14 +458,8 @@ mod imp {
                 (raw_out, why)
             }
             None => {
-                if matches!(settings.cleanup_mode, CleanupMode::Local) {
-                    // WhimprFlow ships no on-device cleanup model; the Hub says so.
-                    eprintln!("[whimpr] no local cleanup model — pasting the words as spoken");
-                    (raw_out, None)
-                } else {
-                    eprintln!("[whimpr] cleanup provider has no API key — pasting raw");
-                    (raw_out, Some(crate::diag::NO_KEY.to_string()))
-                }
+                eprintln!("[whimpr] cleanup provider has no API key — pasting raw");
+                (raw_out, Some(crate::diag::NO_KEY.to_string()))
             }
         }
     }
@@ -524,30 +517,45 @@ mod imp {
             // Runs off the tap thread so the mic-permission prompt can't stall keys.
             Action::StartCapture { .. } => {
                 let app_thread = app.clone();
+                let gen = START_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+                STARTING.store(true, Ordering::SeqCst);
+                let asked = Instant::now();
                 std::thread::spawn(move || {
                     let app_cb = app_thread.clone();
-                    match whimpr_audio::start(move |bars| {
+                    let started = whimpr_audio::start(move |bars| {
                         let _ = app_cb.emit_to(
                             OVERLAY_LABEL,
                             "whimpr://audio/waveform",
                             WavePayload { bars: bars.to_vec() },
                         );
-                    }) {
-                        Ok(handle) => {
-                            *CAPTURE.get_or_init(|| Mutex::new(None)).lock().unwrap() = Some(handle);
+                    });
+                    let ms = asked.elapsed().as_millis();
+                    let mut slot = CAPTURE.get_or_init(|| Mutex::new(None)).lock().unwrap();
+                    match started {
+                        Ok(handle) if GAVE_UP_GEN.load(Ordering::SeqCst) >= gen => {
+                            drop(slot);
+                            eprintln!("[whimpr] microphone started after the recording ended ({ms} ms); stopped it");
+                            let _ = handle.stop();
                         }
-                        Err(e) => eprintln!("[whimpr] mic capture failed to start: {e}"),
+                        Ok(handle) => {
+                            *slot = Some(handle);
+                            eprintln!("[whimpr] microphone started in {ms} ms");
+                        }
+                        Err(e) => eprintln!("[whimpr] mic capture failed to start ({ms} ms): {e}"),
+                    }
+                    if START_GEN.load(Ordering::SeqCst) == gen {
+                        STARTING.store(false, Ordering::SeqCst);
                     }
                 });
             }
             // Stop the mic, transcribe the buffered audio, and advance the machine.
             Action::StopCaptureAndFinalize { session } => {
                 let app2 = app.clone();
-                let handle = CAPTURE.get().and_then(|slot| slot.lock().unwrap().take());
                 std::thread::spawn(move || {
                     // Whatever happens, return the pill to idle (done -> idle).
                     let finish =
                         || handle_input(Input::Pipeline(PipelineEvent::Committed { session }));
+                    let handle = take_capture_handle();
                     let Some(res) = handle.and_then(|h| h.stop()) else {
                         eprintln!("[whimpr] no audio captured");
                         finish();
@@ -662,10 +670,11 @@ mod imp {
                 });
             }
             Action::DiscardCapture { .. } => {
-                if let Some(slot) = CAPTURE.get() {
-                    if let Some(handle) = slot.lock().unwrap().take() {
-                        let _ = handle.stop();
-                    }
+                let mut slot = CAPTURE.get_or_init(|| Mutex::new(None)).lock().unwrap();
+                GAVE_UP_GEN.store(START_GEN.load(Ordering::SeqCst), Ordering::SeqCst);
+                if let Some(handle) = slot.take() {
+                    drop(slot);
+                    let _ = handle.stop();
                 }
             }
             // The ASR path (StopCaptureAndFinalize) now drives pipeline completion.
@@ -676,6 +685,64 @@ mod imp {
         }
     }
 
+    /// The capture of the recording that just ended. When the microphone start is still running,
+    /// wait for it (at most 2 s) rather than lose the recording; past that, the late start stops
+    /// its own stream (GAVE_UP_GEN), so the microphone does not stay on.
+    fn take_capture_handle() -> Option<whimpr_audio::CaptureHandle> {
+        let slot = CAPTURE.get_or_init(|| Mutex::new(None));
+        let waited = Instant::now();
+        loop {
+            {
+                let mut s = slot.lock().unwrap();
+                if let Some(h) = s.take() {
+                    if waited.elapsed() > Duration::from_millis(20) {
+                        eprintln!("[whimpr] waited {} ms for the microphone start", waited.elapsed().as_millis());
+                    }
+                    return Some(h);
+                }
+                if !STARTING.load(Ordering::SeqCst) || waited.elapsed() > Duration::from_secs(2) {
+                    GAVE_UP_GEN.store(START_GEN.load(Ordering::SeqCst), Ordering::SeqCst);
+                    if STARTING.load(Ordering::SeqCst) {
+                        eprintln!("[whimpr] the microphone did not start in 2 s");
+                    }
+                    return None;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// The thread that starts and stops dictation for the Fn key (D3, blind test r2).
+    ///
+    /// The event tap callback itself used to run the state machine: it showed and moved the pill
+    /// window and snapshotted the app in front. macOS turns off a tap whose callback is slow
+    /// (kCGEventTapDisabledByTimeout) and the events in that time are lost: a lost Fn release let
+    /// one recording run on. The Windows hook had the same fault (fixed Dec 12). The callback now
+    /// only queues the press or release and returns at once; this thread does the rest.
+    fn spawn_fn_worker() {
+        let (tx, rx) = std::sync::mpsc::channel::<(bool, u64)>();
+        if FN_EVENTS.set(tx).is_err() {
+            return;
+        }
+        std::thread::Builder::new()
+            .name("whimpr-fn".into())
+            .spawn(move || {
+                for (down, at_ms) in rx {
+                    if down {
+                        eprintln!("[whimpr] Fn DOWN");
+                        // Snapshot the paste target now, while the user's app is focused.
+                        let target = crate::appctx::frontmost_bundle_id();
+                        *TARGET_APP.get_or_init(|| Mutex::new(None)).lock().unwrap() = target;
+                        handle_input(Input::Trigger(TriggerToken::Down { binding: BindingId::PushToTalk, at_ms }));
+                    } else {
+                        eprintln!("[whimpr] Fn UP");
+                        handle_input(Input::Trigger(TriggerToken::Up { binding: BindingId::PushToTalk, at_ms }));
+                    }
+                }
+            })
+            .expect("spawn the Fn worker thread");
+    }
+
     extern "C" fn tap_callback(
         _proxy: CGEventTapProxy,
         etype: u32,
@@ -683,6 +750,8 @@ mod imp {
         _info: *mut c_void,
     ) -> CGEventRef {
         if etype == K_CG_TAP_DISABLED_BY_TIMEOUT || etype == K_CG_TAP_DISABLED_BY_USER_INPUT {
+            let why = if etype == K_CG_TAP_DISABLED_BY_TIMEOUT { "timeout" } else { "user input" };
+            eprintln!("[whimpr] macOS turned off the key tap ({why}); turning it on again");
             let port = TAP_PORT.load(Ordering::SeqCst);
             if !port.is_null() {
                 unsafe { CGEventTapEnable(port, true) };
@@ -697,21 +766,11 @@ mod imp {
                 let down = (flags & FLAG_SECONDARY_FN) != 0;
                 let was_down = FN_IS_DOWN.swap(down, Ordering::SeqCst);
                 let at_ms = now_ms();
-                if down && !was_down {
-                    eprintln!("[whimpr] Fn DOWN");
-                    // Snapshot the paste target now, while the user's app is focused.
-                    let target = crate::appctx::frontmost_bundle_id();
-                    *TARGET_APP.get_or_init(|| Mutex::new(None)).lock().unwrap() = target;
-                    handle_input(Input::Trigger(TriggerToken::Down {
-                        binding: BindingId::PushToTalk,
-                        at_ms,
-                    }));
-                } else if !down && was_down {
-                    eprintln!("[whimpr] Fn UP");
-                    handle_input(Input::Trigger(TriggerToken::Up {
-                        binding: BindingId::PushToTalk,
-                        at_ms,
-                    }));
+                // Only queue it: the Fn worker thread runs the state machine (see spawn_fn_worker).
+                if down != was_down {
+                    if let Some(tx) = FN_EVENTS.get() {
+                        let _ = tx.send((down, at_ms));
+                    }
                 }
             }
         }
@@ -748,6 +807,7 @@ mod imp {
         let _ = APP.set(app);
         let _ = MACHINE.set(Mutex::new(StateMachine::new()));
         let _ = CLOCK.set(Instant::now());
+        spawn_fn_worker();
 
         // Find and load the speech-to-text model off the main thread (~1s).
         crate::asr_model::start(APP.get().expect("APP set above"));
@@ -764,12 +824,8 @@ mod imp {
         let _ = STATS.set(Mutex::new(whimpr_core::StatsStore::load(&stats_path())));
         rebuild_providers();
 
-        // Start the local cleanup worker in the background (model load takes a few
-        // seconds; the first local cleanup waits for it, subsequent ones are fast).
-        std::thread::spawn(|| {
-            let worker = crate::local_llm::spawn_default();
-            let _ = LOCAL.set(Mutex::new(worker));
-        });
+        // The local cleanup worker starts from lib.rs (`local_llm::init`), only while Local is
+        // the picked engine.
 
         // Accessibility is the ONE permission that makes the Fn CGEventTap global AND
         // lets us post the Cmd+V paste into other apps. Without it, a keyboard tap is

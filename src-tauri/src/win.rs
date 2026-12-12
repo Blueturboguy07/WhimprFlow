@@ -50,7 +50,6 @@ static CAPTURE: OnceLock<Mutex<Option<whimpr_audio::CaptureHandle>>> = OnceLock:
 /// Why the capture for the current hold could not start (`whimpr_audio::start`'s
 /// error text), cleared at every key-down. Read at key-up to pick the diagnostic.
 static START_ERROR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
-static LOCAL: OnceLock<Mutex<Option<crate::local_llm::LocalWorker>>> = OnceLock::new();
 /// The cloud speech-to-text engine (`Settings::asr_mode == Cloud`), rebuilt
 /// whenever the OpenAI key or the ASR base URL / model changes. `None` when
 /// Cloud mode isn't selected or no OpenAI-slot key is saved — the finalize
@@ -203,25 +202,21 @@ fn clean_transcript(raw: &str) -> (String, Option<String>) {
         app_bundle_id: foreground_app(),
         ..Default::default()
     };
-    let run_local = || -> Option<anyhow::Result<String>> {
-        LOCAL.get().and_then(|m| {
-            m.lock().unwrap().as_mut().map(|w| {
-                let messages = whimpr_core::cleanup::build_messages(&raw_norm, &ctx);
-                w.cleanup(&messages)
-            })
-        })
-    };
+    // Local: the small model on this computer (local_llm.rs). Its answer is used only when it
+    // kept every word that was said; else filler sounds and stutters go and nothing else.
+    if matches!(settings.cleanup_mode, CleanupMode::Local) {
+        let (text, why) = crate::local_llm::clean(&raw_norm, &ctx);
+        return (whimpr_core::cleanup::post_process(&text), why);
+    }
+    // The picked cloud provider. One with no key types the words as they were said.
     let result = match settings.cleanup_mode {
         CleanupMode::OpenAi => OPENAI
             .get()
-            .and_then(|m| m.lock().unwrap().as_ref().map(|p| p.cleanup(&raw_norm, &ctx)))
-            .or_else(run_local),
+            .and_then(|m| m.lock().unwrap().as_ref().map(|p| p.cleanup(&raw_norm, &ctx))),
         CleanupMode::Publik => PUBLIK
             .get()
-            .and_then(|m| m.lock().unwrap().as_ref().map(|p| p.cleanup(&raw_norm, &ctx)))
-            .or_else(run_local),
-        CleanupMode::Local => run_local(),
-        _ => run_local(),
+            .and_then(|m| m.lock().unwrap().as_ref().map(|p| p.cleanup(&raw_norm, &ctx))),
+        _ => None,
     };
     match result {
         Some(Ok(cleaned)) => {
@@ -251,11 +246,10 @@ fn clean_transcript(raw: &str) -> (String, Option<String>) {
             let why = crate::diag::cleanup_error_detail(&e);
             (raw_out, why)
         }
-        None if !matches!(settings.cleanup_mode, CleanupMode::Local) => {
+        None => {
             eprintln!("[whimpr:win] cleanup engine has no key — pasting raw");
             (raw_out, Some(crate::diag::NO_KEY.to_string()))
         }
-        None => (raw_out, None),
     }
 }
 
@@ -573,7 +567,6 @@ pub fn install(app: AppHandle) {
     let _ = DICTIONARY.set(Mutex::new(whimpr_core::DictionaryStore::load(&dict_path())));
     let _ = STATS.set(Mutex::new(whimpr_core::StatsStore::load(&stats_path())));
     let _ = OPENAI.set(Mutex::new(None));
-    let _ = LOCAL.set(Mutex::new(None));
     rebuild_providers();
 
     // Find and load Whisper (a model in %APPDATA%\WhimprFlow\models, else the
@@ -581,14 +574,7 @@ pub fn install(app: AppHandle) {
     if let Some(app) = APP.get() {
         crate::asr_model::start(app);
     }
-    // Start the local cleanup worker.
-    std::thread::spawn(|| {
-        if let Some(w) = crate::local_llm::spawn_default() {
-            if let Some(slot) = LOCAL.get() {
-                *slot.lock().unwrap() = Some(w);
-            }
-        }
-    });
+    // The local cleanup worker starts from lib.rs (`local_llm::init`), only while Local is picked.
 
     apply_ptt_key(&current_settings_inner());
     spawn_ptt_worker();
