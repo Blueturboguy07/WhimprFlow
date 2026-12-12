@@ -79,6 +79,18 @@ fn threads() -> i32 {
             return n;
         }
     }
+    // Apple silicon: the performance cores only (an efficiency core holds the others back).
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        let perf = std::process::Command::new("/usr/sbin/sysctl")
+            .args(["-n", "hw.perflevel0.physicalcpu"])
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<i32>().ok())
+            .filter(|n| *n > 0);
+        if let Some(n) = perf {
+            return n.min(8);
+        }
+    }
     let logical = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) as i32;
     if cfg!(target_arch = "x86_64") && logical > 4 {
         (logical / 2).min(8)
@@ -87,13 +99,14 @@ fn threads() -> i32 {
     }
 }
 
-/// Apple silicon: every layer on the GPU (Metal). Intel Macs and Windows: the CPU only.
+/// The CPU only, on every computer (WHIMPR_LLM_GPU_LAYERS > 0 puts layers on the GPU, for tests).
+///
+/// Measured Dec 12 (local cleanup check): on the Apple silicon cloud Mac (a virtual M1, "Apple
+/// Paravirtual device") Metal made a 20-word cleanup take 13 s and the start 30 s, against about
+/// 1 s on a 4-core x64 CPU. A 0.5B model needs no GPU, and the CPU path is the same on every
+/// computer, so the time measured on the cloud machines is the time people get.
 fn gpu_layers() -> u32 {
-    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        999
-    } else {
-        0
-    }
+    std::env::var("WHIMPR_LLM_GPU_LAYERS").ok().and_then(|v| v.parse().ok()).unwrap_or(0)
 }
 
 fn main() -> anyhow::Result<()> {
@@ -108,7 +121,12 @@ fn main() -> anyhow::Result<()> {
     if std::env::var_os("WHIMPR_LLM_VERBOSE").is_none() {
         backend.void_logs();
     }
-    let model_params = LlamaModelParams::default().with_n_gpu_layers(gpu_layers());
+    let mut model_params = LlamaModelParams::default().with_n_gpu_layers(gpu_layers());
+    if gpu_layers() == 0 {
+        // An empty device list: llama.cpp then makes no GPU (Metal) context at all, so the start
+        // does not compile the Metal shaders.
+        model_params = model_params.with_devices(&[]).context("CPU only")?;
+    }
     let model = LlamaModel::load_from_file(&backend, &model_path, &model_params)
         .with_context(|| format!("failed to load model {model_path}"))?;
     let n_threads = threads();
