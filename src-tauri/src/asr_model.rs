@@ -37,15 +37,15 @@ const DEFAULT_BYTES: u64 = 147_964_211;
 
 /// Models the reader may have added, most accurate first. Bigger English
 /// models mis-hear names and technical terms far less.
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 const CANDIDATES: &[&str] = &[
     "ggml-large-v3-turbo.bin",
     "ggml-medium.en.bin",
     "ggml-small.en.bin",
     DEFAULT_FILE,
 ];
-// large-v3-turbo is only fast enough with Metal; Windows runs whisper on the CPU.
-#[cfg(not(target_os = "macos"))]
+// large-v3-turbo is only fast enough with Metal; Windows and Intel Macs run whisper on the CPU.
+#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
 const CANDIDATES: &[&str] = &["ggml-medium.en.bin", "ggml-small.en.bin", DEFAULT_FILE];
 
 const EVENT: &str = "whimpr://asr-model";

@@ -15,9 +15,12 @@ anyhow = { workspace = true }
 [dev-dependencies]
 hound = "3"
 
-[target.'cfg(target_os = "macos")'.dependencies]
+# Metal on Apple silicon only. Intel Macs (the x86_64 half of the universal app) use the CPU
+# with AVX2 and Accelerate: whisper.cpp's Metal code is made for Apple GPUs, and loading its
+# Metal library took 41 s on an Intel Mac VM (CI, Dec 12, 2026).
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 whisper-rs = { version = "0.16", features = ["metal"] }
 
-# No GPU feature on Windows/Linux yet — CPU backend first, Vulkan/CUDA can follow.
-[target.'cfg(not(target_os = "macos"))'.dependencies]
+# No GPU feature on Windows/Linux or Intel Macs — CPU backend first, Vulkan/CUDA can follow.
+[target.'cfg(not(all(target_os = "macos", target_arch = "aarch64")))'.dependencies]
 whisper-rs = { version = "0.16" }
