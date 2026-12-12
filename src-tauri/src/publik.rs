@@ -120,8 +120,9 @@ pub fn provision() -> Result<Value, String> {
     let mut prior = read_credential().unwrap_or(json!({}));
     let mut install_id = prior["install_id"].as_str().map(String::from).unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     for _ in 0..2 {
-        let body = json!({ "app_token": token, "app_slug": APP_SLUG, "app_version": APP_VERSION, "os": OS, "arch": std::env::consts::ARCH,
+        let mut body = json!({ "app_token": token, "app_slug": APP_SLUG, "app_version": APP_VERSION, "os": OS, "arch": std::env::consts::ARCH,
             "install_id": install_id, "disclosure_version": 1, "dialects": ["chat_completions"] });
+        if let Some(d) = device_name() { body["device_name"] = Value::String(d); }
         let url = format!("{}/api/v1/installs", origin());
         let (code, res) = curl(&["-m", "20", "-X", "POST", &url, "-H", "content-type: application/json", "--data-binary", "@-"], &body.to_string())?;
         let key = res["key"].as_str().or(if code == 200 { prior["key"].as_str() } else { None }).map(String::from);
@@ -135,6 +136,19 @@ pub fn provision() -> Result<Value, String> {
         return Err(res["error"]["message"].as_str().map(String::from).unwrap_or_else(|| format!("publik could not set up this computer ({code}).")));
     }
     Err("publik could not set up this computer.".into())
+}
+
+/// The computer's own name ("Mann's MacBook Pro", "DESKTOP-4F2K"), sent with POST /installs so the
+/// link page names this computer. Bug fix (blind test r2, problem 34): the link page said "an unnamed device".
+fn device_name() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    let name = std::process::Command::new("/usr/sbin/scutil").args(["--get", "ComputerName"]).output().ok()
+        .filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+    #[cfg(target_os = "windows")]
+    let name = std::env::var("COMPUTERNAME").ok();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let name = std::fs::read_to_string("/etc/hostname").ok();
+    name.map(|n| n.trim().chars().take(64).collect::<String>()).filter(|n| !n.is_empty())
 }
 
 /// GET /api/v1/wallet: (status, wallet or None, message). Err: publik is not reachable.
@@ -589,7 +603,7 @@ pub fn set_balance_from_snapshot(app: &AppHandle, snap: &BalanceSnapshot) {
 /// The same after any metered call; `what` names it in the "last … $0.0004" label
 /// ("cleanup", "dictation").
 pub fn set_balance_after(app: &AppHandle, snap: &BalanceSnapshot, what: &str) {
-    let dto = {
+    {
         let mut s = state().lock().unwrap();
         set_balance_locked(&mut s, snap.balance_micros, snap.last_charge_micros, what);
         s.exhausted = false; // the call went through: the plan or the balance covers it
@@ -605,9 +619,16 @@ pub fn set_balance_after(app: &AppHandle, snap: &BalanceSnapshot, what: &str) {
         }
         s.unreachable = false;
         s.disconnected = false;
-        s.clone()
-    };
-    let _ = app.emit("whimpr://publik", dto);
+    }
+    emit_status(app);
+}
+
+/// Send the card its state. Always [`snapshot`], never the raw `STATE`: only `snapshot` fills
+/// `has_key`, `can_provision` and `available`. Bug fix (blind test r2, problem 5): the raw state
+/// has them `false`, so after every metered call the card read "publik API — not set up" with a
+/// grey "Turn on publik API" button that did nothing, and the badge flipped to LOCAL.
+fn emit_status(app: &AppHandle) {
+    let _ = app.emit("whimpr://publik", snapshot());
 }
 
 /// A `GET /wallet` answer (the gate's at start, a refresh since) → the card.
@@ -683,7 +704,8 @@ fn report_exhausted(app: &AppHandle, message: &str, available_micros: i64, top_u
     let notice = exhausted_notice(message, s.claim_state.as_deref(), &link);
     eprintln!("[whimpr] ⚠ {}: {}", notice.headline, notice.message);
     s.notice = Some(notice);
-    let _ = app.emit("whimpr://publik", s.clone());
+    drop(s);
+    emit_status(app);
 }
 
 /// Drop this computer's publik key. The next start shows Sign in with publik again.
@@ -708,11 +730,8 @@ pub fn forget_key() {
 fn disconnect(app: &AppHandle, detail: &str) {
     forget_key();
     crate::hotkey::rebuild_providers();
-    {
-        let mut s = state().lock().unwrap();
-        s.disconnected = true;
-        let _ = app.emit("whimpr://publik", s.clone());
-    }
+    state().lock().unwrap().disconnected = true;
+    emit_status(app);
     crate::diag::report_text(app, "publik API is disconnected".to_string(), detail.to_string());
 }
 
@@ -742,9 +761,8 @@ pub fn handle_error(app: &AppHandle, e: &PublikError) {
         }
         PublikError::Unavailable { .. } | PublikError::Transport(_) => {
             eprintln!("[whimpr] publik unreachable ({e}) — pasting raw, nothing charged");
-            let mut s = state().lock().unwrap();
-            s.unreachable = true;
-            let _ = app.emit("whimpr://publik", s.clone());
+            state().lock().unwrap().unreachable = true;
+            emit_status(app);
         }
         PublikError::Http { .. } => {
             eprintln!("[whimpr] publik error ({e}) — pasting raw");
@@ -1062,6 +1080,25 @@ mod tests {
 
     const ENGINES: [CleanupMode; 5] = [CleanupMode::Local, CleanupMode::Raw, CleanupMode::OpenAi, CleanupMode::Anthropic, CleanupMode::Publik];
 
+    /// Blind test r2, problem 5: after a metered call the card got the raw state, with
+    /// `has_key` / `available` false, and read "not set up". What the card gets is `snapshot()`.
+    #[test]
+    fn the_card_status_carries_the_key_fields_after_a_metered_call() {
+        let _lock = GATE_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let wallet = Arc::new(Mutex::new(json!({ "claim_state": "claimed", "plan": { "kind": "none" }, "balance_micros": 7_000_000 })));
+        let (_back, _dir) = gate_setup("card-status", &wallet, json!("publik"));
+        {
+            let mut s = state().lock().unwrap();
+            s.plan_label = None;
+            set_balance_locked(&mut s, 7_000_000, Some(300), "cleanup");
+            assert!(!s.has_key && !s.available, "the raw state never holds the key fields");
+        }
+        let sent = snapshot();
+        assert!(sent.has_key, "this computer has a key");
+        assert!(sent.available, "publik API is available with a key");
+        assert_eq!(sent.balance_label.as_deref(), Some("$7.00 left"));
+    }
+
     #[test]
     fn sign_in_then_straight_in_with_no_pay_screen() {
         let _lock = GATE_ENV.lock().unwrap_or_else(|e| e.into_inner());
@@ -1228,6 +1265,9 @@ mod tests {
         // The promises publik migration 0059 (founder, 2026-09-28) retired: a new
         // computer starts at $0.00; the one free thing is $0.05 for linking it, once.
         let old_policy = ["free starter", "first $0.25", "$0.25 is free", "starts with free", "small free balance"];
+        // Owner decision, Dec 12, 2026: no first credit is active, so no amount of free use and no
+        // "first credit" anywhere in the app (blind test r2, problem 4). The 7-day trial needs a card.
+        let no_free_offer = ["free use", "first credit", "$0.05 of", "$0.25 of"];
         let per_token = ["per token", "/token", "per 1M tokens", "per million tokens", "/1M tokens"];
         for f in files {
             let text = std::fs::read_to_string(&f).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
@@ -1245,6 +1285,9 @@ mod tests {
                 let lower = line.to_ascii_lowercase();
                 for bad in old_policy {
                     assert!(!lower.contains(bad), "{}: pre-0059 starter promise {bad:?} in: {line}", f.display());
+                }
+                for bad in no_free_offer {
+                    assert!(!lower.contains(bad), "{}: free-use promise {bad:?} in: {line}", f.display());
                 }
                 assert!(!lower.contains("credits"), "{}: 'credits' as a unit in: {line}", f.display());
                 if line.contains('$') {

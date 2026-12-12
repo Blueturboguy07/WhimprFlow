@@ -363,11 +363,13 @@ mod imp {
     /// Clean a raw transcript per the current settings (mode + level), feeding in the
     /// dictionary vocabulary relevant to this utterance. Falls back to raw whenever
     /// cleanup is off, the provider is unavailable, it errors, or the gates reject it.
-    fn clean_transcript(app: &AppHandle, raw: &str) -> String {
+    /// The text to type, and why it is the raw transcript when the picked cleanup did not run
+    /// (`None` when it ran, or Raw / Local was picked). Shown on the pill after the paste.
+    fn clean_transcript(app: &AppHandle, raw: &str) -> (String, Option<String>) {
         let settings = current_settings();
         let level = settings.cleanup_level;
         if matches!(settings.cleanup_mode, CleanupMode::Raw) || level.bypasses_llm() {
-            return raw.to_string();
+            return (raw.to_string(), None);
         }
         // Turn explicit spoken layout cues ("new line", "new paragraph") into break
         // markers up front — the model passes an opaque marker through reliably but
@@ -439,10 +441,10 @@ mod imp {
                 // lines. Guarantees no "new line"/"new paragraph" word reaches the cursor.
                 let cleaned = whimpr_core::cleanup::post_process(&cleaned);
                 if whimpr_core::cleanup::evaluate_gates(&raw_out, &cleaned, level).passed() {
-                    cleaned
+                    (cleaned, None)
                 } else {
                     eprintln!("[whimpr] cleanup gate rejected the edit — pasting raw");
-                    raw_out
+                    (raw_out, Some(crate::diag::GATE_REJECTED.to_string()))
                 }
             }
             Some(Err(e)) => {
@@ -453,15 +455,18 @@ mod imp {
                     crate::publik::handle_error(app, pe);
                 }
                 eprintln!("[whimpr] cleanup failed ({e}) — pasting raw");
-                raw_out
+                let why = crate::diag::cleanup_error_detail(&e);
+                (raw_out, why)
             }
             None => {
                 if matches!(settings.cleanup_mode, CleanupMode::Local) {
-                    eprintln!("[whimpr] local cleanup model not wired yet — pasting raw");
+                    // WhimprFlow ships no on-device cleanup model; the Hub says so.
+                    eprintln!("[whimpr] no local cleanup model — pasting the words as spoken");
+                    (raw_out, None)
                 } else {
                     eprintln!("[whimpr] cleanup provider has no API key — pasting raw");
+                    (raw_out, Some(crate::diag::NO_KEY.to_string()))
                 }
-                raw_out
             }
         }
     }
@@ -599,12 +604,16 @@ mod imp {
                         },
                     };
                     let pcm = whimpr_audio::resample_to_16k(&res.samples, res.sample_rate);
+                    let mut typed_as_spoken: Option<String> = None;
                     match crate::asr_model::transcribe(&app2, &asr, &pcm) {
                         Ok(t) => {
                             let raw = t.text;
                             eprintln!("[whimpr] TRANSCRIPT: \"{}\"", raw);
                             // Clean the transcript (cloud LLM if configured), then paste.
-                            let text = clean_transcript(&app2, &raw);
+                            let (text, why) = clean_transcript(&app2, &raw);
+                            if !text.is_empty() {
+                                typed_as_spoken = why;
+                            }
                             if text != raw {
                                 eprintln!("[whimpr] CLEANED:   \"{}\"", text);
                             }
@@ -646,6 +655,10 @@ mod imp {
                         }
                     }
                     finish();
+                    // After "done": say that the words were typed without the picked cleanup.
+                    if let Some(why) = typed_as_spoken {
+                        crate::diag::report_typed_as_spoken(&app2, why);
+                    }
                 });
             }
             Action::DiscardCapture { .. } => {
@@ -765,9 +778,8 @@ mod imp {
             eprintln!("[whimpr] Accessibility granted — Fn works in every app, paste enabled");
         } else {
             eprintln!(
-                "[whimpr] ⚠ Accessibility NOT granted — clearing any stale TCC entry, \
-                 re-prompting, and opening System Settings → Privacy & Security → \
-                 Accessibility (no relaunch needed)."
+                "[whimpr] ⚠ Accessibility NOT granted — clearing any stale TCC entry and \
+                 re-prompting (no relaunch needed)."
             );
             // Self-heal: `is_trusted()` can stay permanently false even after the
             // user grants (and re-grants) Accessibility in System Settings, because
@@ -803,10 +815,10 @@ mod imp {
                         "[whimpr] accessibility self-heal: failed to run tccutil: {e}"
                     ),
                 }
+                // The native prompt only. Bug fix (blind test r2, problem 27): System Settings
+                // also opened here by itself and covered the prompt. The prompt's own "Open
+                // System Settings" button and the Hub's permission row still open it.
                 crate::paste::prompt_accessibility();
-                crate::open_url(
-                    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
-                );
             });
         }
         // Input Monitoring is NOT the gate for a CGEventTap — kept only as diagnostics.

@@ -11,7 +11,6 @@
 #[cfg(target_os = "macos")]
 mod imp {
     use std::os::raw::c_void;
-    use std::ptr::null;
     use std::time::Duration;
 
     type CGEventRef = *mut c_void;
@@ -26,6 +25,7 @@ mod imp {
         ) -> CGEventRef;
         fn CGEventSetFlags(event: CGEventRef, flags: u64);
         fn CGEventPost(tap: u32, event: CGEventRef);
+        fn CGEventSourceCreate(state_id: i32) -> CGEventSourceRef;
         /// Whether the app has Input Monitoring (listen-event) access — required for
         /// the Fn key tap to see keystrokes globally, not just while we're frontmost.
         fn CGPreflightListenEventAccess() -> bool;
@@ -53,7 +53,10 @@ mod imp {
 
     const KCG_HID_EVENT_TAP: u32 = 0;
     const KCG_FLAG_MASK_COMMAND: u64 = 0x0010_0000;
+    /// `kCGEventSourceStatePrivate`: the events carry their own modifier state.
+    const KCG_EVENT_SOURCE_STATE_PRIVATE: i32 = -1;
     const KEYCODE_V: u16 = 9;
+    const KEYCODE_COMMAND: u16 = 55;
 
     /// Whether the app has Accessibility permission. This one grant governs BOTH the
     /// global Fn CGEventTap (untrusted taps are silently limited to frontmost-only)
@@ -212,17 +215,37 @@ mod imp {
         }
     }
 
+    /// The Cmd+V keystrokes, as a balanced sequence: Command down, V down, V up, Command up.
+    ///
+    /// Bug fix (blind test r2, problem 2): this posted only V down and V up with the Command flag
+    /// set, at the HID level, and no Command key events. That left Command set in the system's
+    /// modifier state after every dictation (measured on a GitHub macOS 26 runner, Dec 12:
+    /// `CGEventSourceFlagsState(HIDSystemState)` read 0x100000 after the old sequence and still 1 s
+    /// later), so the next click or key acted as if Command were held: a Dock click opened Finder,
+    /// typing quit the app. The release of Command now clears it, and the events come from a
+    /// private source, so they do not read or change the state of the real keyboard.
     fn post_cmd_v() {
         unsafe {
-            let down = CGEventCreateKeyboardEvent(null(), KEYCODE_V, true);
-            CGEventSetFlags(down, KCG_FLAG_MASK_COMMAND);
-            CGEventPost(KCG_HID_EVENT_TAP, down);
-            CFRelease(down as *const c_void);
-
-            let up = CGEventCreateKeyboardEvent(null(), KEYCODE_V, false);
-            CGEventSetFlags(up, KCG_FLAG_MASK_COMMAND);
-            CGEventPost(KCG_HID_EVENT_TAP, up);
-            CFRelease(up as *const c_void);
+            let source = CGEventSourceCreate(KCG_EVENT_SOURCE_STATE_PRIVATE);
+            let steps = [
+                (KEYCODE_COMMAND, true, KCG_FLAG_MASK_COMMAND),
+                (KEYCODE_V, true, KCG_FLAG_MASK_COMMAND),
+                (KEYCODE_V, false, KCG_FLAG_MASK_COMMAND),
+                (KEYCODE_COMMAND, false, 0),
+            ];
+            for (key, down, flags) in steps {
+                let event = CGEventCreateKeyboardEvent(source, key, down);
+                if event.is_null() {
+                    continue;
+                }
+                CGEventSetFlags(event, flags);
+                CGEventPost(KCG_HID_EVENT_TAP, event);
+                CFRelease(event as *const c_void);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if !source.is_null() {
+                CFRelease(source);
+            }
         }
     }
 

@@ -182,11 +182,14 @@ fn current_settings_inner() -> whimpr_core::Settings {
         .unwrap_or_default()
 }
 
-fn clean_transcript(raw: &str) -> String {
+/// The text to type, and why it is the raw transcript when the person picked a cleanup that did
+/// not run (`None` when cleanup ran, or Raw / Local was picked). The pipeline shows the reason on
+/// the pill ("Typed as spoken"), so a raw paste is never silent (blind test r2, problems 5 and 6).
+fn clean_transcript(raw: &str) -> (String, Option<String>) {
     let settings = current_settings_inner();
     let level = settings.cleanup_level;
     if matches!(settings.cleanup_mode, CleanupMode::Raw) || level.bypasses_llm() {
-        return raw.to_string();
+        return (raw.to_string(), None);
     }
     let raw_norm = whimpr_core::cleanup::pre_normalize_layout(raw);
     let raw_out = whimpr_core::cleanup::post_process(&raw_norm);
@@ -234,9 +237,10 @@ fn clean_transcript(raw: &str) -> String {
             }
             let cleaned = whimpr_core::cleanup::post_process(&cleaned);
             if whimpr_core::cleanup::evaluate_gates(&raw_out, &cleaned, level).passed() {
-                cleaned
+                (cleaned, None)
             } else {
-                raw_out
+                eprintln!("[whimpr:win] cleanup gate rejected the edit — pasting raw");
+                (raw_out, Some(crate::diag::GATE_REJECTED.to_string()))
             }
         }
         Some(Err(e)) => {
@@ -244,9 +248,14 @@ fn clean_transcript(raw: &str) -> String {
                 crate::publik::handle_error(app, pe);
             }
             eprintln!("[whimpr:win] cleanup failed ({e}) — pasting raw");
-            raw_out
+            let why = crate::diag::cleanup_error_detail(&e);
+            (raw_out, why)
         }
-        _ => raw_out,
+        None if !matches!(settings.cleanup_mode, CleanupMode::Local) => {
+            eprintln!("[whimpr:win] cleanup engine has no key — pasting raw");
+            (raw_out, Some(crate::diag::NO_KEY.to_string()))
+        }
+        None => (raw_out, None),
     }
 }
 
@@ -303,118 +312,214 @@ fn take_capture_handle() -> Option<whimpr_audio::CaptureHandle> {
     None
 }
 
+/// How a dictation ended, for the pill.
+enum Ended {
+    /// Nothing to show (an accidental tap, or no audio on a short hold).
+    Quiet,
+    /// Text was typed.
+    Typed,
+    /// A diagnostic took the pill over (`diag::report`); it returns the pill to idle itself.
+    Reported,
+}
+
 fn on_ptt_up() {
     if !RECORDING.swap(false, Ordering::SeqCst) {
         return; // wasn't recording
     }
-    emit_bar("idle");
+    // Bug fix (blind test r2, problem 13): the pill went to idle here, before speech-to-text,
+    // so nothing showed during the wait. It now says "Transcribing…" until the text is typed.
+    emit_bar("transcribing");
     let app = foreground_app();
     let held_ms = now_ms().saturating_sub(DOWN_AT_MS.load(Ordering::SeqCst));
-    std::thread::spawn(move || {
-        // Below ~600ms is very likely an accidental brief tap, so don't alarm
-        // the user over it — only surface a loud diagnostic for holds long
-        // enough to be a real, intentional dictation attempt. Bug fix: this
-        // whole function used to fail silently on every one of these paths
-        // (no eprintln, no UI signal, nothing) — indistinguishable from
-        // "held the key, spoke, nothing happened".
-        let Some(res) = take_capture_handle().and_then(|h| h.stop()) else {
-            // Bug fix (0.2.2, measured on a real Windows runner, GitHub Actions
-            // run 41374831510): a microphone Windows could not open ended here
-            // with an `eprintln!` that release builds hide. The pill showed
-            // "recording", then idle, and no banner — exactly like a dictation
-            // that typed nothing. Now the hold's own failure is reported
-            // ("No microphone found" / "Microphone access blocked"), or "No
-            // audio came in" when the capture never landed at all.
-            let start_error = start_error_slot().lock().unwrap().clone();
-            eprintln!(
-                "[whimpr:win] no audio captured ({}, held {held_ms} ms)",
-                start_error.as_deref().unwrap_or("capture never started")
-            );
-            let failure = whimpr_core::keys::missing_capture_failure(start_error.as_deref(), held_ms);
-            if let (Some(failure), Some(app)) = (failure, APP.get()) {
-                crate::diag::report(app, failure);
+    std::thread::spawn(move || match finalize(app, held_ms) {
+        Ended::Quiet => emit_bar("idle"),
+        Ended::Typed => {
+            emit_bar("done");
+            std::thread::sleep(Duration::from_millis(500));
+            if !RECORDING.load(Ordering::SeqCst) {
+                emit_bar("idle");
             }
-            return;
-        };
-        let was_real_attempt = res.duration_secs() >= 0.6;
-        let peak = res.samples.iter().fold(0f32, |m, &s| m.max(s.abs()));
-        if peak < 0.005 {
-            eprintln!("[whimpr:win] ⚠ audio is silent — the mic isn't being captured");
-            if was_real_attempt {
-                if let Some(app) = APP.get() {
-                    crate::diag::report(app, whimpr_core::InjectionFailure::NoAudioCaptured);
-                }
-            }
-            return;
         }
-        // A hosted engine takes priority when the person picked one: publik API
-        // (the key of this computer), or their own key (Settings::asr_mode ==
-        // Cloud, with an OpenAI-slot key saved). Otherwise the shared local
-        // Whisper engine (asr_model.rs).
-        let cloud = crate::asr_model::publik_engine()
-            .or_else(|| ASR_CLOUD.get().and_then(|m| m.lock().unwrap().clone()));
-        let asr: std::sync::Arc<dyn AsrEngine> = match cloud {
-            Some(engine) => engine,
-            None => match crate::asr_model::engine() {
-                Some(engine) => engine,
-                None => {
-                    eprintln!("[whimpr:win] ASR not ready (model still loading or missing)");
-                    if was_real_attempt {
-                        if let Some(app) = APP.get() {
-                            crate::asr_model::report_unavailable(app);
-                        }
-                    }
-                    return;
-                }
-            },
-        };
-        let pcm = whimpr_audio::resample_to_16k(&res.samples, res.sample_rate);
-        let result = match APP.get() {
-            Some(app) => crate::asr_model::transcribe(app, &asr, &pcm),
-            None => asr.transcribe(&pcm),
-        };
-        match result {
-            Ok(t) => {
-                let text = clean_transcript(&t.text);
-                if !text.is_empty() {
-                    if let Err(e) = paste_text(&text) {
-                        eprintln!("[whimpr:win] paste failed: {e}");
-                        if let Some(app) = APP.get() {
-                            crate::diag::report(app, whimpr_core::InjectionFailure::ClipboardUnavailable);
-                        }
-                    } else {
-                        crate::diag::clear_last_error();
-                    }
-                    record_dictation(&text, res.duration_secs(), app);
-                } else if was_real_attempt {
-                    if let Some(app) = APP.get() {
-                        crate::diag::report(app, whimpr_core::InjectionFailure::EmptyTranscript);
-                    }
-                }
+        Ended::Reported => {}
+    });
+}
+
+/// Stop the capture, transcribe, clean up, type. Runs on its own thread.
+fn finalize(app: Option<String>, held_ms: u64) -> Ended {
+    let started = Instant::now();
+    // Below ~600ms is very likely an accidental brief tap, so don't alarm
+    // the user over it — only surface a loud diagnostic for holds long
+    // enough to be a real, intentional dictation attempt. Bug fix: this
+    // whole function used to fail silently on every one of these paths
+    // (no eprintln, no UI signal, nothing) — indistinguishable from
+    // "held the key, spoke, nothing happened".
+    let Some(res) = take_capture_handle().and_then(|h| h.stop()) else {
+        // Bug fix (0.2.2, measured on a real Windows runner, GitHub Actions
+        // run 41374831510): a microphone Windows could not open ended here
+        // with an `eprintln!` that release builds hide. The pill showed
+        // "recording", then idle, and no banner — exactly like a dictation
+        // that typed nothing. Now the hold's own failure is reported
+        // ("No microphone found" / "Microphone access blocked"), or "No
+        // audio came in" when the capture never landed at all.
+        let start_error = start_error_slot().lock().unwrap().clone();
+        eprintln!(
+            "[whimpr:win] no audio captured ({}, held {held_ms} ms)",
+            start_error.as_deref().unwrap_or("capture never started")
+        );
+        let failure = whimpr_core::keys::missing_capture_failure(start_error.as_deref(), held_ms);
+        if let (Some(failure), Some(app)) = (failure, APP.get()) {
+            crate::diag::report(app, failure);
+            return Ended::Reported;
+        }
+        return Ended::Quiet;
+    };
+    let was_real_attempt = res.duration_secs() >= 0.6;
+    let peak = res.samples.iter().fold(0f32, |m, &s| m.max(s.abs()));
+    if peak < 0.005 {
+        eprintln!("[whimpr:win] ⚠ audio is silent — the mic isn't being captured");
+        if was_real_attempt {
+            if let Some(app) = APP.get() {
+                crate::diag::report(app, whimpr_core::InjectionFailure::NoAudioCaptured);
+                return Ended::Reported;
             }
-            Err(e) => {
-                eprintln!("[whimpr:win] ASR error: {e}");
+        }
+        return Ended::Quiet;
+    }
+    // A hosted engine takes priority when the person picked one: publik API
+    // (the key of this computer), or their own key (Settings::asr_mode ==
+    // Cloud, with an OpenAI-slot key saved). Otherwise the shared local
+    // Whisper engine (asr_model.rs).
+    let cloud = crate::asr_model::publik_engine()
+        .or_else(|| ASR_CLOUD.get().and_then(|m| m.lock().unwrap().clone()));
+    let asr: std::sync::Arc<dyn AsrEngine> = match cloud {
+        Some(engine) => engine,
+        None => match crate::asr_model::engine() {
+            Some(engine) => engine,
+            None => {
+                eprintln!("[whimpr:win] ASR not ready (model still loading or missing)");
                 if was_real_attempt {
                     if let Some(app) = APP.get() {
-                        crate::diag::report(app, whimpr_core::InjectionFailure::TranscriptionFailed);
+                        crate::asr_model::report_unavailable(app);
+                        return Ended::Reported;
                     }
                 }
+                return Ended::Quiet;
+            }
+        },
+    };
+    let pcm = whimpr_audio::resample_to_16k(&res.samples, res.sample_rate);
+    let asr_started = Instant::now();
+    let result = match APP.get() {
+        Some(app) => crate::asr_model::transcribe(app, &asr, &pcm),
+        None => asr.transcribe(&pcm),
+    };
+    let asr_ms = asr_started.elapsed().as_millis();
+    match result {
+        Ok(t) => {
+            let cleanup_started = Instant::now();
+            let (text, typed_as_spoken) = clean_transcript(&t.text);
+            let cleanup_ms = cleanup_started.elapsed().as_millis();
+            // One line per dictation with the time of each step, so a slow dictation
+            // shows where the time went.
+            eprintln!(
+                "[whimpr:win] dictation: {:.1} s of audio; speech-to-text {asr_ms} ms, cleanup {cleanup_ms} ms, total {} ms after release",
+                res.duration_secs(),
+                started.elapsed().as_millis()
+            );
+            if text.is_empty() {
+                if was_real_attempt {
+                    if let Some(app) = APP.get() {
+                        crate::diag::report(app, whimpr_core::InjectionFailure::EmptyTranscript);
+                        return Ended::Reported;
+                    }
+                }
+                return Ended::Quiet;
+            }
+            let ended = if let Err(e) = paste_text(&text) {
+                eprintln!("[whimpr:win] paste failed: {e}");
+                match APP.get() {
+                    Some(app) => {
+                        crate::diag::report(app, whimpr_core::InjectionFailure::ClipboardUnavailable);
+                        Ended::Reported
+                    }
+                    None => Ended::Quiet,
+                }
+            } else {
+                crate::diag::clear_last_error();
+                Ended::Typed
+            };
+            record_dictation(&text, res.duration_secs(), app);
+            if matches!(ended, Ended::Typed) {
+                if let (Some(why), Some(app)) = (typed_as_spoken, APP.get()) {
+                    crate::diag::report_typed_as_spoken(app, why);
+                    return Ended::Reported;
+                }
+            }
+            ended
+        }
+        Err(e) => {
+            eprintln!("[whimpr:win] ASR error: {e}");
+            if was_real_attempt {
+                if let Some(app) = APP.get() {
+                    crate::diag::report(app, whimpr_core::InjectionFailure::TranscriptionFailed);
+                    return Ended::Reported;
+                }
+            }
+            Ended::Quiet
+        }
+    }
+}
+
+// ── Low-level keyboard hook ─────────────────────────────────────────────────────
+
+/// Key presses and releases of the push-to-talk key, from the hook to [`spawn_ptt_worker`].
+static PTT_EVENTS: OnceLock<std::sync::mpsc::Sender<bool>> = OnceLock::new();
+
+/// The thread that starts and stops dictation for the hook.
+///
+/// Bug fix (blind test r2 repro, Dec 12): the hook procedure itself started the recording, and
+/// that moves and shows the overlay window, which waits for the main thread. Windows gives a
+/// low-level hook only LowLevelHooksTimeout to answer; past it, the key event goes on without
+/// the hook (a key release was lost and one recording ran for 93 s), and Windows 7+ can remove a
+/// slow hook without notice. The hook now only queues the event and returns at once.
+fn spawn_ptt_worker() {
+    let (tx, rx) = std::sync::mpsc::channel::<bool>();
+    if PTT_EVENTS.set(tx).is_err() {
+        return;
+    }
+    std::thread::spawn(move || {
+        for down in rx {
+            if down {
+                on_ptt_down();
+            } else {
+                on_ptt_up();
             }
         }
     });
 }
 
-// ── Low-level keyboard hook ─────────────────────────────────────────────────────
+/// Keys whose own action in the app in front is a problem while they are the talk key: the
+/// function keys (F9 opens Edge's reader, F5 reloads, F7 asks about caret browsing…) and Caps
+/// Lock. The hook keeps them from the app (blind test r2, problem 31). Modifier keys go through.
+fn swallows(vk: u16) -> bool {
+    (0x70..=0x7B).contains(&vk) || vk == 0x14
+}
 
 unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
         let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
         let vk = kb.vkCode as u16;
         if vk == PTT_VK.load(Ordering::Relaxed) {
-            match wparam.0 as u32 {
-                WM_KEYDOWN | WM_SYSKEYDOWN => on_ptt_down(),
-                WM_KEYUP | WM_SYSKEYUP => on_ptt_up(),
-                _ => {}
+            let down = match wparam.0 as u32 {
+                WM_KEYDOWN | WM_SYSKEYDOWN => Some(true),
+                WM_KEYUP | WM_SYSKEYUP => Some(false),
+                _ => None,
+            };
+            if let (Some(down), Some(tx)) = (down, PTT_EVENTS.get()) {
+                let _ = tx.send(down);
+            }
+            if swallows(vk) {
+                return LRESULT(1);
             }
         }
     }
@@ -486,6 +591,7 @@ pub fn install(app: AppHandle) {
     });
 
     apply_ptt_key(&current_settings_inner());
+    spawn_ptt_worker();
     spawn_hook_thread();
     eprintln!("[whimpr:win] keyboard hook installed (push-to-talk: {})", ptt_label());
 }
@@ -520,6 +626,38 @@ pub fn cancel_dictation() {
             let _ = handle.stop();
         }
         eprintln!("[whimpr:win] dictation cancelled");
+    });
+}
+
+/// The first time the Hub's X hides it: say once where WhimprFlow went. Bug fix (blind test r2,
+/// problem 28): the X hid the app among the hidden tray icons with no word. A marker file in
+/// %APPDATA%\WhimprFlow keeps it to once.
+pub fn hub_closed_hint() {
+    let marker = support_dir().join("close-hint-shown");
+    if marker.exists() {
+        return;
+    }
+    let _ = std::fs::create_dir_all(support_dir());
+    let _ = std::fs::write(&marker, b"1");
+    let text = format!(
+        "WhimprFlow keeps running, so dictation still works: hold {} and speak.\n\n\
+         To open this window again, click the WhimprFlow icon next to the clock. It can be under the ^ arrow. \
+         To quit, right-click that icon and choose Quit WhimprFlow.",
+        ptt_label()
+    );
+    std::thread::spawn(move || {
+        use windows::core::PCWSTR;
+        use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MB_TOPMOST};
+        let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let (body, title) = (wide(&text), wide("WhimprFlow is still running"));
+        unsafe {
+            MessageBoxW(
+                HWND::default(),
+                PCWSTR(body.as_ptr()),
+                PCWSTR(title.as_ptr()),
+                MB_OK | MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND,
+            );
+        }
     });
 }
 

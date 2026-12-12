@@ -392,8 +392,32 @@ fn set_api_key(provider: String, key: String) -> Result<(), String> {
 /// guard (Windows/Linux).
 fn show_hub(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window(HUB_LABEL) {
+        let _ = w.unminimize();
         let _ = w.show();
+        keep_on_screen(&w);
         let _ = w.set_focus();
+    }
+}
+
+/// Move the Hub inside its screen's work area (the screen less the taskbar or Dock), and make it
+/// smaller when it is taller or wider than that area. Bug fix (blind test r2, problem 32): a
+/// reopened Hub went under the Windows taskbar and hid "Help".
+fn keep_on_screen(w: &WebviewWindow) {
+    let (Ok(pos), Ok(size), Ok(Some(monitor))) = (w.outer_position(), w.outer_size(), w.current_monitor()) else {
+        return;
+    };
+    let area = monitor.work_area();
+    let (ax, ay) = (area.position.x, area.position.y);
+    let (aw, ah) = (area.size.width as i32, area.size.height as i32);
+    let width = (size.width as i32).min(aw);
+    let height = (size.height as i32).min(ah);
+    if width != size.width as i32 || height != size.height as i32 {
+        let _ = w.set_size(tauri::PhysicalSize { width: width as u32, height: height as u32 });
+    }
+    let x = pos.x.min(ax + aw - width).max(ax);
+    let y = pos.y.min(ay + ah - height).max(ay);
+    if x != pos.x || y != pos.y {
+        let _ = w.set_position(tauri::PhysicalPosition { x, y });
     }
 }
 
@@ -423,6 +447,7 @@ fn start_app(app: &tauri::AppHandle, (_key, wallet, choice): publik_gate::Gate) 
     build_overlay(app)?;
     let hub = build_hub(app)?;
     let _ = hub.show();
+    keep_on_screen(&hub);
     let _ = hub.set_focus();
     // Closing the Hub via the X button should hide it (dictation keeps
     // running from the tray), not destroy the window — otherwise "Open
@@ -437,6 +462,9 @@ fn start_app(app: &tauri::AppHandle, (_key, wallet, choice): publik_gate::Gate) 
                 if let Some(w) = app_handle.get_webview_window(HUB_LABEL) {
                     let _ = w.hide();
                 }
+                // Windows: say once where the app went (blind test r2, problem 28).
+                #[cfg(target_os = "windows")]
+                win::hub_closed_hint();
             }
         }
     });
@@ -461,9 +489,25 @@ fn start_app(app: &tauri::AppHandle, (_key, wallet, choice): publik_gate::Gate) 
     let quit = MenuItem::with_id(app, "quit", "Quit WhimprFlow", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &updates_item, &sep, &quit])?;
 
+    // macOS: a click on the menu bar icon opens its menu, as menu bar icons do. Windows and
+    // Linux: a left click opens the Hub, a right click the menu. Bug fix (blind test r2,
+    // problems 10 and 28): a left click did nothing on both.
     let mut tray = TrayIconBuilder::new()
         .menu(&menu)
-        .show_menu_on_left_click(false)
+        .show_menu_on_left_click(cfg!(target_os = "macos"))
+        .on_tray_icon_event(|tray, event| {
+            if cfg!(target_os = "macos") {
+                return;
+            }
+            if let tauri::tray::TrayIconEvent::Click {
+                button: tauri::tray::MouseButton::Left,
+                button_state: tauri::tray::MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_hub(tray.app_handle());
+            }
+        })
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show_hub(app),
             "updates" => updates::check_now(app),
@@ -572,8 +616,16 @@ pub fn run() {
             });
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running WhimprFlow");
+        .build(tauri::generate_context!())
+        .expect("error while running WhimprFlow")
+        .run(|_app, _event| {
+            // macOS: a Dock click, or opening WhimprFlow again from Applications, brings the Hub
+            // back. Bug fix (blind test r2, problem 10): a closed Hub could not come back.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                show_hub(_app);
+            }
+        });
 }
 
 #[cfg(test)]

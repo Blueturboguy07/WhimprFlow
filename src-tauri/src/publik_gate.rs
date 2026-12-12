@@ -84,8 +84,10 @@ impl GateUi for Window {
         let title = s.title;
         let _ = self.app.run_on_main_thread(move || {
             if let Some(w) = app.get_webview_window(LABEL) {
+                // Only the page changes. Bug fix (blind test r2, problem 16): this also took the
+                // focus, so the "Waiting for you to sign in" screen jumped in front of the browser
+                // page the person had just been sent to.
                 let _ = w.eval("location.replace('/')");
-                let _ = w.set_focus();
                 return;
             }
             // The gate is a normal window: in the Dock and in front, until the app's own windows exist.

@@ -62,6 +62,41 @@ pub fn report_text(app: &AppHandle, headline: String, detail: String) {
     });
 }
 
+/// The pill's headline when a dictation was typed without the cleanup the person picked.
+pub const TYPED_AS_SPOKEN: &str = "Typed as spoken";
+/// Why: the cleanup engine has no key (OpenAI / Anthropic / publik API picked, no key saved).
+#[allow(dead_code)]
+pub const NO_KEY: &str = "The cleanup engine you picked has no key, so your words were typed as you said them. Open WhimprFlow → Settings → Cleanup Engine.";
+/// Why: the cleanup answer changed too much of what was said, and the safety check refused it.
+#[allow(dead_code)]
+pub const GATE_REJECTED: &str = "The cleanup changed too much of what you said, so your words were typed as you said them.";
+
+/// Why a cleanup error left the words as spoken, for the pill. `None` when another message
+/// already says it (a refused or removed publik key: `publik::disconnect` reports that).
+#[allow(dead_code)]
+pub fn cleanup_error_detail(e: &anyhow::Error) -> Option<String> {
+    use whimpr_cleanup::PublikError;
+    match e.downcast_ref::<PublikError>() {
+        Some(PublikError::InvalidKey | PublikError::KeyRevoked { .. }) => None,
+        Some(PublikError::InsufficientCredit { .. }) => Some(
+            "publik API has no balance or plan for cleanup, so your words were typed as you said them. Open WhimprFlow to see your balance.".to_string(),
+        ),
+        _ => Some("The cleanup engine did not answer, so your words were typed as you said them.".to_string()),
+    }
+}
+
+/// Show "Typed as spoken" with `detail`, after the pill's short "done" tick (500 ms), so the
+/// tick does not hide it. Bug fix (blind test r2, problems 5 and 6): the pill said "Cleaning up…"
+/// and then the raw words were typed with no word on the pill.
+#[allow(dead_code)]
+pub fn report_typed_as_spoken(app: &AppHandle, detail: String) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        report_text(&app, TYPED_AS_SPOKEN.to_string(), detail);
+    });
+}
+
 /// The most recent diagnostic, so the Hub can show it even after the pill
 /// has already reverted to idle (e.g. Settings was opened after the fact).
 pub fn last_error() -> Option<ErrorDto> {
