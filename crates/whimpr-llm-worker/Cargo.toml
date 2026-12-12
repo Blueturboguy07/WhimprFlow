@@ -12,14 +12,25 @@ license.workspace = true
 name = "whimpr-llm-worker"
 path = "src/main.rs"
 
+# The local-cleanup check (tests/local-cleanup): the real worker plus the app's rules.
+[[bin]]
+name = "whimpr-cleanup-eval"
+path = "src/bin/whimpr-cleanup-eval.rs"
+
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }
+whimpr-core = { path = "../whimpr-core" }
 
-[target.'cfg(target_os = "macos")'.dependencies]
+# Apple silicon: Metal (the GPU).
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 llama-cpp-2 = { version = "0.1", features = ["metal"] }
 
-# No GPU feature on Windows yet — CPU backend first, Vulkan/CUDA can follow.
-[target.'cfg(not(target_os = "macos"))'.dependencies]
-llama-cpp-2 = { version = "0.1" }
+# Intel Macs and Windows: the CPU. No Metal on Intel (ggml spent 41 s looking for a GPU on an
+# Intel Mac for whisper, 7926d97). No OpenMP: on Windows it needs vcomp140.dll, which a clean
+# computer may not have; ggml's own threads do the work. The x86_64 builds set
+# -C target-feature=+avx,+avx2,+fma,+f16c,+bmi2 (CI): llama.cpp takes its CPU options from the
+# Rust target features, and without them it runs with SSE only.
+[target.'cfg(not(all(target_os = "macos", target_arch = "aarch64")))'.dependencies]
+llama-cpp-2 = { version = "0.1", default-features = false, features = ["common"] }

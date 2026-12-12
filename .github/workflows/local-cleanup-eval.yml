@@ -1,0 +1,106 @@
+# Local cleanup check: the real local-LLM worker and the app's local-cleanup rules on the three
+# machine types WhimprFlow ships for (Apple silicon Mac, Intel Mac, Windows x64), with each
+# candidate model. Writes, per dictation: what was said, the model's answer, whether it kept
+# every word, the text the app would type, and the time (artifact eval-<os>-<model>).
+#
+# The models are Qwen2.5 Instruct GGUF files (Apache-2.0) from Qwen's own Hugging Face pages,
+# pinned to a commit and checked by SHA-256 (the same values as src-tauri/src/local_model.rs).
+
+name: local cleanup check
+
+on:
+  push:
+    branches: ["feat/**"]
+    paths:
+      - "crates/whimpr-llm-worker/**"
+      - "crates/whimpr-core/src/cleanup/**"
+      - "tests/local-cleanup/**"
+      - ".github/workflows/local-cleanup-eval.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    name: ${{ matrix.os }} / ${{ matrix.model }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15-intel, windows-latest]
+        model: [qwen2.5-0.5b, qwen2.5-1.5b]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: local-cleanup-eval
+
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Windows'
+        with:
+          python-version: "3.12"
+
+      # bindgen needs libclang 18; the runner's LLVM is newer. Same side-load as windows.yml.
+      - name: libclang 18 for bindgen
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m pip install --quiet libclang==18.1.1
+          $dir = (python -c "import clang, os; print(os.path.dirname(clang.__file__) + r'\native')").Trim()
+          "LIBCLANG_PATH=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build the worker and the check
+        shell: bash
+        run: |
+          set -euo pipefail
+          # x86_64: llama.cpp takes its CPU options from the Rust target features.
+          if [ "$(uname -m)" = "x86_64" ]; then export RUSTFLAGS="-C target-feature=+avx,+avx2,+fma,+f16c,+bmi2"; fi
+          cargo build --release -p whimpr-llm-worker
+
+      - name: Download the model (pinned, SHA-256 checked)
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ matrix.model }}" in
+            qwen2.5-0.5b)
+              URL=https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf
+              SHA=74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db ;;
+            qwen2.5-1.5b)
+              URL=https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf
+              SHA=6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e ;;
+          esac
+          curl -fsSL --retry 3 -o model.gguf "$URL"
+          if command -v sha256sum >/dev/null; then GOT="$(sha256sum model.gguf | cut -d' ' -f1)"; else GOT="$(shasum -a 256 model.gguf | cut -d' ' -f1)"; fi
+          [ "$GOT" = "$SHA" ] || { echo "::error::checksum $GOT, want $SHA"; exit 1; }
+          ls -l model.gguf
+
+      - name: The machine
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize; sw_vers; fi
+          if [ "$RUNNER_OS" = "Windows" ]; then powershell -NoProfile -Command "Get-CimInstance Win32_Processor | Format-List Name,NumberOfCores,NumberOfLogicalProcessors; (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory"; fi
+
+      - name: Run the dictations
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXT=""; [ "$RUNNER_OS" = "Windows" ] && EXT=".exe"
+          "target/release/whimpr-cleanup-eval$EXT" "target/release/whimpr-llm-worker$EXT" model.gguf tests/local-cleanup/cases.json eval.jsonl | tee eval.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-${{ matrix.os }}-${{ matrix.model }}
+          path: |
+            eval.jsonl
+            eval.txt
+          retention-days: 14

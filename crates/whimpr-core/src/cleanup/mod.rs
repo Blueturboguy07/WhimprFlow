@@ -8,6 +8,7 @@
 
 pub mod gates;
 pub mod levels;
+pub mod local;
 pub mod prompts;
 
 pub use gates::{evaluate as evaluate_gates, GateReason, GateVerdict};
