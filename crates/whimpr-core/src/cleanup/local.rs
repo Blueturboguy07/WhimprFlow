@@ -414,6 +414,23 @@ fn tidy_markers(answer: &str) -> String {
     out
 }
 
+/// Take off quote marks the model put around the whole answer (seen on Windows, Dec 12:
+/// "Hey team, ... before then." came back in quotes). Kept when the said text has them too.
+fn unquote(spoken: &str, answer: &str) -> String {
+    let t = answer.trim();
+    let open = t.starts_with(['"', '\u{201C}']);
+    let close = t.ends_with(['"', '\u{201D}']);
+    let said = spoken.trim_start().starts_with(['"', '\u{201C}']);
+    let chars: Vec<char> = t.chars().collect();
+    if open && close && !said && chars.len() > 2 {
+        let inner: String = chars[1..chars.len() - 1].iter().collect();
+        if !inner.contains(['"', '\u{201C}', '\u{201D}']) {
+            return inner.trim().to_string();
+        }
+    }
+    answer.to_string()
+}
+
 /// What local cleanup types: the model's answer when it kept every word, else the rules.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LocalChoice {
@@ -437,7 +454,7 @@ pub fn choose_local(spoken: &str, model_answer: Option<&str>) -> LocalChoice {
                 rejected: Some("empty answer".into()),
             };
         }
-        let answer = tidy_markers(answer);
+        let answer = unquote(spoken, &tidy_markers(answer));
         match keeps_every_word(spoken, &answer) {
             Ok(()) => {
                 // The small model sometimes keeps a filler sound ("and, um, we"): the rules take
@@ -598,5 +615,17 @@ mod tests {
         let c = choose_local(spoken, Some("Uh, the meeting is moved to Tuesday at 2:30 PM in room 4B, so please update the calendar invite."));
         assert!(c.from_model, "{:?}", c.rejected);
         assert_eq!(c.text, "The meeting is moved to Tuesday at 2:30 PM in room 4B, so please update the calendar invite.");
+    }
+
+    #[test]
+    fn quotes_around_the_whole_answer_are_taken_off() {
+        let spoken = "Hey team, the the launch is on Friday. Let me know if you have any questions before then.";
+        let c = choose_local(spoken, Some("\"Hey team, the launch is on Friday. Let me know if you have any questions before then.\""));
+        assert!(c.from_model);
+        assert_eq!(c.text, "Hey team, the launch is on Friday. Let me know if you have any questions before then.");
+        // Quotes inside the text stay.
+        let spoken = "He said \"yes\" and left.";
+        let c = choose_local(spoken, Some("He said \"yes\" and left."));
+        assert_eq!(c.text, "He said \"yes\" and left.");
     }
 }

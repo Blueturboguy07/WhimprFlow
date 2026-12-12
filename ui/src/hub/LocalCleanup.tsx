@@ -54,7 +54,7 @@ export function LocalCleanupBox({ local, onAccept, onCancel }: { local: LocalCle
         sure, it types your words as you said them.
       </p>
       <p style={{ color: theme.textBody, fontSize: 13, lineHeight: 1.5, margin: "8px 0 0" }}>
-        It needs no account, no key and no internet after a one-time download of {size}.
+        It needs no plan, no key and no internet after a one-time download of {size}.
       </p>
       <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
         <Button variant="accent" onClick={onAccept}>

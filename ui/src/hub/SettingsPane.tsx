@@ -55,7 +55,7 @@ const MODES: { value: CleanupMode; label: string; hint: string }[] = [
   {
     value: "local",
     label: "Local",
-    hint: "Cleanup on this computer with a small model: no account, no key and no internet after a one-time download. Its quality is lower than publik API: it takes out filler words and adds punctuation, and when it is not sure, it types your words as you said them.",
+    hint: "Cleanup on this computer with a small model: no plan, no key and no internet after a one-time download. Its quality is lower than publik API: it takes out filler words and adds punctuation, and when it is not sure, it types your words as you said them.",
   },
   { value: "raw", label: "Raw", hint: "Paste exactly what you said" },
   { value: "open_ai", label: "OpenAI", hint: "Cloud cleanup via OpenAI (or an OpenAI-compatible API like OpenRouter — set the base URL below)" },

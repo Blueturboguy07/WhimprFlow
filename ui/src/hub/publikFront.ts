@@ -23,7 +23,7 @@ export const PUBLIK_FRONT = {
 
 /** The Help tip "Pick a cleanup engine": publik first, in the card's words. */
 export function cleanupEngineTip(keychain: string): string {
-  return `${PUBLIK_FRONT.title}. ${PUBLIK_FRONT.lead} Under Settings → Cleanup Engine, press ${PUBLIK_FRONT.button}. ${PUBLIK_FRONT.cost} You can also pick Local: a small model on this computer, with no account and no internet after a one-time download, and a lower quality. Or paste exactly what you said (Raw), or use your own OpenAI or Anthropic key ("Use my own key"). Keys are stored in your ${keychain}.`;
+  return `${PUBLIK_FRONT.title}. ${PUBLIK_FRONT.lead} Under Settings → Cleanup Engine, press ${PUBLIK_FRONT.button}. ${PUBLIK_FRONT.cost} You can also pick Local: a small model on this computer, with no plan, no key and no internet after a one-time download, and a lower quality. Or paste exactly what you said (Raw), or use your own OpenAI or Anthropic key ("Use my own key"). Keys are stored in your ${keychain}.`;
 }
 
 // ------------------------------------------------------------------ "Not now", one flag for Home, setup and Settings
