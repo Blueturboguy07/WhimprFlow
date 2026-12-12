@@ -78,8 +78,11 @@ pub fn cleanup_error_detail(e: &anyhow::Error) -> Option<String> {
     use whimpr_cleanup::PublikError;
     match e.downcast_ref::<PublikError>() {
         Some(PublikError::InvalidKey | PublikError::KeyRevoked { .. }) => None,
+        // A 402 comes with no balance, and also with a small balance when one dictation needs a
+        // larger hold than is left (about $0.03 for a long one). Words are never lost: they are
+        // typed as spoken and kept in History.
         Some(PublikError::InsufficientCredit { .. }) => Some(
-            "publik API has no balance or plan for cleanup, so your words were typed as you said them. Open WhimprFlow to see your balance.".to_string(),
+            "Your publik balance is too low for this dictation, so your words were typed as you said them. They are also in WhimprFlow → Home. Open WhimprFlow to see your balance.".to_string(),
         ),
         _ => Some("The cleanup engine did not answer, so your words were typed as you said them.".to_string()),
     }
@@ -145,6 +148,24 @@ mod tests {
         assert_eq!(back.detail, dto.detail);
         clear_last_error();
         assert!(last_error().is_none());
+    }
+
+    /// A 402 (no balance, or a balance smaller than the hold of one long dictation) says that the
+    /// words were typed as spoken and where they are kept; a refused key says nothing here.
+    #[test]
+    fn a_too_small_balance_says_the_words_were_typed_and_kept() {
+        let e = anyhow::Error::new(whimpr_cleanup::PublikError::InsufficientCredit {
+            kind: "insufficient_credit".into(),
+            message: "Not enough publik API balance.".into(),
+            available_micros: 100_000,
+            top_up_url: None,
+            claim_state: Some("claimed".into()),
+        });
+        let why = cleanup_error_detail(&e).expect("a 402 is explained on the pill");
+        assert!(why.contains("balance is too low for this dictation"), "{why}");
+        assert!(why.contains("typed as you said them"), "{why}");
+        assert!(why.contains("Home"), "{why}");
+        assert!(cleanup_error_detail(&anyhow::Error::new(whimpr_cleanup::PublikError::InvalidKey)).is_none());
     }
 
     #[test]
