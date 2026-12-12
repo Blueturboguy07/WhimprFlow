@@ -72,10 +72,12 @@ export function PublikFrontCard({
     return (
       <Card style={{ marginTop: 12, border: `1px solid ${theme.accentSoftBorder}`, background: theme.accentSoft }}>
         <div style={{ fontSize: 16, fontWeight: 700, color: theme.textStrong }}>{PUBLIK_FRONT.title}</div>
-        <p style={{ color: theme.textBody, fontSize: 13.5, lineHeight: 1.5, margin: "4px 0 0" }}>{PUBLIK_FRONT.short}</p>
+        <p style={{ color: theme.textBody, fontSize: 13.5, lineHeight: 1.5, margin: "4px 0 0" }}>
+          {publik.has_key && front !== "reconnect" ? PUBLIK_FRONT.linkedNote : PUBLIK_FRONT.short}
+        </p>
         <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap", alignItems: "center" }}>
           <Button variant="accent" onClick={() => setOpen(true)}>
-            {front === "reconnect" ? PUBLIK_FRONT.reconnect : PUBLIK_FRONT.button}
+            {front === "reconnect" ? PUBLIK_FRONT.reconnect : publik.has_key ? PUBLIK_FRONT.linked : PUBLIK_FRONT.button}
           </Button>
           <Button variant="ghost" size="sm" onClick={ownKey}>
             {PUBLIK_FRONT.ownKey}
@@ -90,6 +92,7 @@ export function PublikFrontCard({
       <CloudDisclosure
         variant="front"
         reconnect={front === "reconnect"}
+        linked={publik.has_key}
         now={frontNow(settings, publik, status)}
         onAccept={() => void accept()}
         onOwnKey={ownKey}

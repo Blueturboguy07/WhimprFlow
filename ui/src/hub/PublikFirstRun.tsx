@@ -9,7 +9,7 @@ import { publikDismissFirstRun, publikOpenLink, type FirstRunCard, type PublikSt
 // justification sentence, (c) "Link this computer & pick a plan" on the
 // response's claim_url (publikhq.com only — Rust refuses anything else), with
 // "Later" changing nothing. A new computer starts at $0.00, so the balance line
-// then says how to get the one free thing: $0.05 of use for linking it, once.
+// then offers the plan link.
 //
 // Never a silent starter (§12.4): the card stays owed — across relaunches —
 // until one of its two buttons is tapped.

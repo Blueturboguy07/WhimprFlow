@@ -32,7 +32,7 @@ const ASR_MODES: { value: AsrMode; label: string; hint: string }[] = [
   {
     value: "local",
     label: "Local",
-    hint: "On-device Whisper (offline, needs a downloaded speech model — see Home).",
+    hint: "Whisper on this computer, offline. The speech model comes with WhimprFlow.",
   },
   {
     value: "cloud",
@@ -48,9 +48,9 @@ const MODES: { value: CleanupMode; label: string; hint: string }[] = [
   {
     value: "publik",
     label: "publik API",
-    hint: "Cloud cleanup on your publik balance — priced per use at 50% of the model's published list price; most people spend under $2 a month. Your transcript (never audio) goes through publik's servers to a shared model account; publik never trains on it and does not store it.",
+    hint: "Cloud cleanup on your publik balance or plan — priced per use at 50% of the model's published list price. Your transcript (never audio) goes through publik's servers to a shared model account; publik never trains on it and does not store it.",
   },
-  { value: "local", label: "Local", hint: "On-device model (offline)" },
+  { value: "local", label: "Local", hint: "Cleanup on this computer. WhimprFlow has no cleanup model for this yet, so with Local your words are typed as you said them." },
   { value: "raw", label: "Raw", hint: "Paste exactly what you said" },
   { value: "open_ai", label: "OpenAI", hint: "Cloud cleanup via OpenAI (or an OpenAI-compatible API like OpenRouter — set the base URL below)" },
   { value: "anthropic", label: "Anthropic", hint: "Cloud cleanup via Claude" },
@@ -205,12 +205,21 @@ function HandsFreeHotkeyRow({
             {platform === "macos" ? "work" : "works"} too.
           </div>
         </div>
+        {/* On or off reads at a glance: the state in words, the shortcut, then a plain "Turn off" (blind test r2,
+            problem 29: two equal black buttons, "Ctrl+Shift+Space" and "Off"). */}
         <div style={{ display: "flex", alignItems: "center", gap: 8, flex: "0 0 auto" }}>
+          {!recording && (
+            <span style={{ fontSize: 12.5, fontWeight: 600, color: value.trim() ? theme.accentDeep : theme.textMuted }}>
+              {value.trim() ? "On" : "Off"}
+            </span>
+          )}
           <Button onClick={() => setRecording((on) => !on)}>
-            {recording ? "Press keys…" : prettyAccelerator(value, platform)}
+            {recording ? "Press keys…" : value.trim() ? prettyAccelerator(value, platform) : "Set a shortcut"}
           </Button>
           {value.trim() !== "" && !recording && (
-            <Button onClick={() => onChange("")}>Off</Button>
+            <Button variant="ghost" size="sm" onClick={() => onChange("")}>
+              Turn off
+            </Button>
           )}
         </div>
       </div>
@@ -324,7 +333,7 @@ function PublikCard({
         <div style={{ fontSize: 12.5, color: palette.error, marginTop: 6 }}>
           <b>{anonymous ? "publik API needs a balance." : "publik API needs a plan or a pack."}</b>{" "}
           {anonymous
-            ? "Link this computer to your publik account for $0.05 of free use, once, pick a plan, or use your own key."
+            ? "Sign in to your publik account and pick a plan, or use your own key."
             : "Your publik balance is too low. Add a plan or a pack, or use your own key."}{" "}
           Dictation still works — text is pasted without cleanup.
         </div>
@@ -565,7 +574,7 @@ export function SettingsPane({
         {/* The front card above already says why Local cannot run ("Now: ..."); this line is for after "Not now". */}
         {settings.cleanup_mode === "local" && !status.local_model_present && !showDisclosure && !frontShown && (
           <div style={{ fontSize: 12.5, color: theme.textMuted, marginTop: 10 }}>
-            Local cleanup needs a model you haven't added yet (see docs/MODELS.md), so text is pasted as spoken.{" "}
+            WhimprFlow has no cleanup model for this computer yet, so with Local your words are typed as you said them.{" "}
             {publik.available && (
               <>
                 <a

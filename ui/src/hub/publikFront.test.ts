@@ -65,7 +65,7 @@ test("the badge names the engine that works now, never Local next to 'runs on pu
 });
 
 test("the card's 'Now:' line says which engine is picked and why it cannot run, so the card and the picker agree", () => {
-  assert.equal(frontNow({ cleanup_mode: "local" }, fresh, noKeys), "Now: Local is picked, but this computer has no Local model. Your words are typed exactly as you said them.");
+  assert.equal(frontNow({ cleanup_mode: "local" }, fresh, noKeys), "Now: Local is picked, and WhimprFlow has no cleanup model for this computer yet. Your words are typed exactly as you said them.");
   assert.match(frontNow({ cleanup_mode: "open_ai" }, fresh, noKeys) ?? "", /^Now: OpenAI is picked, but no OpenAI key is saved\./);
   assert.match(frontNow({ cleanup_mode: "publik" }, fresh, noKeys) ?? "", /^Now: publik API is picked, but it is not connected yet\./);
   assert.equal(frontNow({ cleanup_mode: "local" }, fresh, withModel), null, "no card, no line");
@@ -113,4 +113,12 @@ test("own-key fields start closed for a new person, open for one who uses a key"
   assert.equal(ownKeysOpen({ cleanup_mode: "open_ai", asr_mode: "local" }, noKeys), true);
   assert.equal(ownKeysOpen({ cleanup_mode: "local", asr_mode: "cloud" }, noKeys), true);
   assert.equal(ownKeysOpen({ cleanup_mode: "local", asr_mode: "local" }, { ...noKeys, has_anthropic_key: true }), true);
+});
+
+test("no free-use promise and no local-model promise in the cost and engine texts (blind test r2, problems 3 and 4)", () => {
+  const texts = [PUBLIK_FRONT.cost, PUBLIK_FRONT.lead, PUBLIK_FRONT.short, cleanupEngineTip("macOS Keychain")];
+  for (const t of texts) {
+    assert.ok(!/free\s+use|first\s+credit|\$0\.\d+ of/i.test(t), t);
+    assert.ok(!/fully offline|with a model on this computer/i.test(t), t);
+  }
 });

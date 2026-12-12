@@ -55,13 +55,62 @@ export function dayKey(d: Date): string {
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 }
 
+/** "1 news article", "3 news articles". Bug fix (blind test r2, problem 23): "≈ 1 news articles". */
+export function countOf(n: number, one: string, many: string = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 // Friendly human comparison for a running word count (adds a little delight).
 export function wordsReference(n: number): string {
   if (n < 60) return "just getting started";
-  if (n < 500) return `about ${Math.max(1, Math.round(n / 55))} thank-you notes`;
-  if (n < 4000) return `about ${newsArticles(n)} news articles`;
-  if (n < 40000) return `about ${Math.max(1, Math.round(n / 8000))} short film scripts`;
-  return `about ${Math.max(1, Math.round(n / 80000))} novels`;
+  if (n < 500) return `about ${countOf(Math.max(1, Math.round(n / 55)), "thank-you note")}`;
+  if (n < 4000) return `about ${countOf(newsArticles(n), "news article")}`;
+  if (n < 40000) return `about ${countOf(Math.max(1, Math.round(n / 8000)), "short film script")}`;
+  return `about ${countOf(Math.max(1, Math.round(n / 80000)), "novel")}`;
+}
+
+/**
+ * The app a dictation went to, as a person names it: "Chrome", not "com.google.Chrome" (macOS bundle ID), and
+ * "Notepad", not "notepad.exe" (Windows). Bug fix (blind test r2, problem 25).
+ */
+export function appLabel(app: string): string {
+  const id = app.trim();
+  const known: Record<string, string> = {
+    "com.google.chrome": "Chrome",
+    "com.apple.safari": "Safari",
+    "com.apple.textedit": "TextEdit",
+    "com.apple.notes": "Notes",
+    "com.apple.mail": "Mail",
+    "com.apple.mobilesms": "Messages",
+    "com.apple.terminal": "Terminal",
+    "com.apple.dt.xcode": "Xcode",
+    "com.microsoft.vscode": "VS Code",
+    "com.microsoft.word": "Word",
+    "com.microsoft.outlook": "Outlook",
+    "com.microsoft.teams2": "Teams",
+    "com.tinyspeck.slackmacgap": "Slack",
+    "com.hnc.discord": "Discord",
+    "notion.id": "Notion",
+    "md.obsidian": "Obsidian",
+    "org.mozilla.firefox": "Firefox",
+    "company.thebrowser.browser": "Arc",
+    "com.googlecode.iterm2": "iTerm2",
+    "msedge.exe": "Edge",
+    "winword.exe": "Word",
+    "code.exe": "VS Code",
+  };
+  const hit = known[id.toLowerCase()];
+  if (hit) return hit;
+  if (/\.exe$/i.test(id)) {
+    const base = id.slice(0, -4);
+    return base.charAt(0).toUpperCase() + base.slice(1);
+  }
+  // A reverse-DNS bundle ID: the last part names the app.
+  if (/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(id)) {
+    const last = id.split(".").pop() ?? id;
+    return last.charAt(0).toUpperCase() + last.slice(1);
+  }
+  return id;
 }
 
 // ~800 words per news article.

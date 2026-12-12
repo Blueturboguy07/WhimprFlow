@@ -16,7 +16,12 @@ export function helpTips(status: Pick<Status, "platform" | "push_to_talk_label">
     {
       emoji: "🎙️",
       title: "Hold to dictate",
-      body: `Press and hold ${key}, speak naturally, then release. WhimprFlow transcribes on-device — nothing leaves your ${words.computer} unless you choose a cloud cleanup engine.`,
+      body: `Press and hold ${key}, speak naturally, then release. With Local speech-to-text, WhimprFlow transcribes on this ${words.computer}; your words leave it only when you pick a cloud engine (publik API or your own key).`,
+    },
+    {
+      emoji: "🛟",
+      title: "Nothing happens when I hold the key",
+      body: nothingHappensTip(status.platform, key),
     },
     {
       emoji: "✨",
@@ -34,6 +39,15 @@ export function helpTips(status: Pick<Status, "platform" | "push_to_talk_label">
       body: cleanupEngineTip(words.keychain),
     },
   ];
+}
+
+/** The tip for "I hold the key and nothing happens" (blind test r2, problem 30), in this platform's words. */
+export function nothingHappensTip(platform: string, key: string): string {
+  const pill = `Hold ${key} and look at the bottom of the screen: a small bar with moving dots shows while WhimprFlow records. Speak, then release.`;
+  if (platform === "macos") {
+    return `${pill} No bar? Open System Settings → Privacy & Security → Accessibility and turn on WhimprFlow. If Fn opens emoji or dictation instead, set System Settings → Keyboard → "Press 🌐 key to" to "Do Nothing". If the bar says a microphone problem, follow what it says.`;
+  }
+  return `${pill} No bar? Pick another key under Settings → Push-to-Talk Key: some keyboards and remote desktops do not send ${key}. If the bar says No microphone found or Microphone access blocked, open Windows Settings → Privacy & security → Microphone.`;
 }
 
 export function Help({ status }: { status: Status }) {

@@ -165,7 +165,9 @@ export function FlowBar() {
   const isError = state === "error";
   const statusText =
     state === "transcribing"
-      ? "Cleaning up…"
+      ? // Speech-to-text runs first, then cleanup; "Cleaning up…" was false for Raw and for the speech-to-text part
+        // (blind test r2, problem 6).
+        "Working…"
       : isError
         ? errorText?.headline ?? "Something's off"
         : state === "cancelled"

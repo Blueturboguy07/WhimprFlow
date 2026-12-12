@@ -8,9 +8,8 @@ import { PUBLIK_FRONT } from "./publikFront";
 // adapted for a Tier-2 app where Local stays the default and the user has
 // just tapped "publik API" in the picker). Two disclosures, two paragraphs.
 // Nothing is minted until "Turn on publik API" — that tap is the consent.
-// A new computer starts at $0.00 (publik migration 0059, founder 2026-09-28):
-// the one free thing is $0.05 of use when it is linked to a publik account,
-// once per account, so this card promises nothing else.
+// No amount and no free offer here (owner decision, Dec 12, 2026): the card names the price rule
+// and where the charges show, nothing else.
 // No hourly-cost figure by design (R25 S17): the rate and the monthly line.
 //
 // variant "front" (publik first): the same consent, shorter, on the first screen a new person sees (Home, and the
@@ -24,6 +23,7 @@ export function CloudDisclosure({
   canProvision,
   variant = "settings",
   reconnect = false,
+  linked = false,
   now = null,
 }: {
   onAccept: () => void;
@@ -34,6 +34,8 @@ export function CloudDisclosure({
   canProvision: boolean;
   variant?: "settings" | "front";
   reconnect?: boolean;
+  /** front: this computer is already linked to publik (the sign-in at start), so the button only turns cleanup on. */
+  linked?: boolean;
   /** front: the engine picked now and why it cannot run (frontNow), so the card agrees with the picker. */
   now?: string | null;
 }) {
@@ -58,6 +60,11 @@ export function CloudDisclosure({
           </span>
         </div>
         <p style={{ color: theme.textBody, fontSize: 13.5, lineHeight: 1.5, margin: "8px 0 0" }}>{PUBLIK_FRONT.lead}</p>
+        {/* Bug fix (blind test r2, problem 8): right after "Linked" in the browser, the card asked to "Connect publik"
+            again. The computer is linked; the button only turns cleanup on, so the card says that. */}
+        {linked && !reconnect && (
+          <p style={{ color: theme.textBody, fontSize: 13, lineHeight: 1.5, margin: "6px 0 0" }}>{PUBLIK_FRONT.linkedNote}</p>
+        )}
         {now && <p style={{ color: theme.textMuted, fontSize: 12.5, lineHeight: 1.5, margin: "6px 0 0" }}>{now}</p>}
         <p style={{ color: theme.textMuted, fontSize: 12.5, lineHeight: 1.5, margin: "8px 0 0" }}>
           <b>Cost.</b> {PUBLIK_FRONT.cost} <b>Where your words go.</b> {PUBLIK_FRONT.data}
@@ -70,7 +77,7 @@ export function CloudDisclosure({
         {error && <div style={{ fontSize: 12.5, color: palette.error, marginTop: 8 }}>{error}</div>}
         <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap", alignItems: "center" }}>
           <Button variant="accent" onClick={onAccept} disabled={busy || !canProvision}>
-            {busy ? "Connecting…" : reconnect ? PUBLIK_FRONT.reconnect : PUBLIK_FRONT.button}
+            {busy ? "Connecting…" : reconnect ? PUBLIK_FRONT.reconnect : linked ? PUBLIK_FRONT.linked : PUBLIK_FRONT.button}
           </Button>
           <Button variant="ghost" size="sm" onClick={onOwnKey} disabled={busy}>
             {PUBLIK_FRONT.ownKey}
@@ -91,14 +98,13 @@ export function CloudDisclosure({
         stays your default until you turn this on.
       </p>
       <p style={{ color: theme.textBody, fontSize: 13, lineHeight: 1.5, margin: "8px 0 0" }}>
-        <b>Cost.</b> Every request is priced per use at 50% of the model's published list price, from your publik balance.
-        Your balance starts at $0.00. Linking this computer to your publik account gives $0.05 of free use, once; a plan,
-        a pack or your own key takes it from there. Most people spend under $2 a month. You can see every charge in the
-        app and at publikhq.com.
+        <b>Cost.</b> Every request is priced per use at 50% of the model's published list price, from your publik balance
+        or plan. You can see every charge in the app and at publikhq.com.
       </p>
       <p style={{ color: theme.textBody, fontSize: 13, lineHeight: 1.5, margin: "8px 0 0" }}>
         <b>Where your words go.</b> Your transcript — never audio — goes through publik's servers to a shared model
-        account. publik never trains on it and does not store it. Speech-to-text stays on this computer. You can switch to
+        account. publik never trains on it and does not store it. Speech-to-text stays on this computer unless you pick
+        publik API under Speech-to-Text. You can switch to
         your own key at any time in Settings.
       </p>
       {!canProvision && (

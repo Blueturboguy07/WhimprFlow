@@ -81,6 +81,10 @@ function AddForm({ onDone }: { onDone: () => void }) {
         <div>
           <label style={{ fontSize: 12, color: theme.textMuted, display: "block", marginBottom: 5 }}>Word</label>
           <input
+            // Names and jargon: no spelling fixes ("Ochem" was saved as "Ocher"; blind test r2, problem 15).
+            spellCheck={false}
+            autoCorrect="off"
+            autoCapitalize="off"
             autoFocus
             value={correct}
             onChange={(e) => setCorrect(e.target.value)}
@@ -96,6 +100,10 @@ function AddForm({ onDone }: { onDone: () => void }) {
             Also heard as <span style={{ color: theme.textFaint }}>(optional, comma-separated)</span>
           </label>
           <input
+            // Names and jargon: no spelling fixes ("Ochem" was saved as "Ocher"; blind test r2, problem 15).
+            spellCheck={false}
+            autoCorrect="off"
+            autoCapitalize="off"
             value={heard}
             onChange={(e) => setHeard(e.target.value)}
             placeholder="whisper flow, wimper flow"
@@ -230,6 +238,10 @@ export function DictionaryPane() {
         >
           <Icon name="search" size={15} style={{ color: theme.textFaint }} />
           <input
+            // Names and jargon: no spelling fixes ("Ochem" was saved as "Ocher"; blind test r2, problem 15).
+            spellCheck={false}
+            autoCorrect="off"
+            autoCapitalize="off"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search words"

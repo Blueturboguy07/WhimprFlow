@@ -3,7 +3,7 @@ import { font } from "../tokens/values";
 import { theme } from "./theme";
 import { Card, PageTitle, useStats } from "./ui";
 import type { StatsSummary } from "./api";
-import { fmtCompact, fmtNum, newsArticles } from "./format";
+import { countOf, fmtCompact, fmtNum, newsArticles } from "./format";
 
 // ── Semicircular gauge ───────────────────────────────────────────────────────
 function Gauge({ value, max }: { value: number; max: number }) {
@@ -217,15 +217,15 @@ function UsageTab({ stats }: { stats: StatsSummary }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       {/* Top row — three stat cards */}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 18 }}>
-        <StatCard label="Words per minute" foot="Top 5% of dictators">
+        <StatCard label="Words per minute" foot="your average speed">
           <Gauge value={stats.avg_wpm} max={140} />
         </StatCard>
 
-        <StatCard label="Fixes made by WhimprFlow" foot="dictations cleaned">
+        <StatCard label="Dictations" foot="typed by WhimprFlow">
           <BigNumber value={fmtCompact(stats.total_sessions)} accent />
         </StatCard>
 
-        <StatCard label="Total words dictated" foot={`≈ ${fmtNum(newsArticles(stats.total_words))} news articles`}>
+        <StatCard label="Total words dictated" foot={`≈ ${countOf(newsArticles(stats.total_words), "news article")}`}>
           <BigNumber value={fmtCompact(stats.total_words)} />
         </StatCard>
       </div>

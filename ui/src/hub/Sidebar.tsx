@@ -19,10 +19,8 @@ const MAIN: NavDef[] = [
   { key: "home", label: "Home", icon: "home" },
   { key: "insights", label: "Insights", icon: "insights" },
   { key: "dictionary", label: "Dictionary", icon: "dictionary" },
-  { key: "snippets", label: "Snippets", icon: "snippets" },
-  { key: "style", label: "Style", icon: "style" },
-  { key: "transforms", label: "Transforms", icon: "transforms" },
-  { key: "scratchpad", label: "Scratchpad", icon: "scratchpad" },
+  // Snippets, Style, Transforms and Scratchpad only said "Coming soon", so they are out of the menu until they
+  // work (blind test r2, problem 18). Their pages stay in App.tsx (SOON).
 ];
 
 const BOTTOM: NavDef[] = [
