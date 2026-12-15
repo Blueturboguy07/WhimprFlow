@@ -516,6 +516,8 @@ mod imp {
             // Start the microphone; stream real RMS bars to the pill waveform.
             // Runs off the tap thread so the mic-permission prompt can't stall keys.
             Action::StartCapture { .. } => {
+                // The app in front now is where the words go (see paste::return_to_target).
+                crate::paste::remember_target();
                 let app_thread = app.clone();
                 let gen = START_GEN.fetch_add(1, Ordering::SeqCst) + 1;
                 STARTING.store(true, Ordering::SeqCst);
@@ -555,6 +557,9 @@ mod imp {
                     // Whatever happens, return the pill to idle (done -> idle).
                     let finish =
                         || handle_input(Input::Pipeline(PipelineEvent::Committed { session }));
+                    // A click on the pill's Stop button made WhimprFlow the app in front: give the
+                    // front back now, so the person's app has the keyboard long before the paste.
+                    crate::paste::return_to_target();
                     let handle = take_capture_handle();
                     let Some(res) = handle.and_then(|h| h.stop()) else {
                         eprintln!("[whimpr] no audio captured");
@@ -626,6 +631,7 @@ mod imp {
                                 eprintln!("[whimpr] CLEANED:   \"{}\"", text);
                             }
                             if !text.is_empty() {
+                                crate::paste::return_to_target();
                                 if let Err(e) = crate::paste::paste_text(&text) {
                                     eprintln!("[whimpr] paste failed: {e}");
                                     // Distinguish the two real causes: Accessibility was
@@ -670,6 +676,10 @@ mod imp {
                 });
             }
             Action::DiscardCapture { .. } => {
+                // The pill's X button takes the front like Stop does: give it back (off this thread).
+                std::thread::spawn(|| {
+                    crate::paste::return_to_target();
+                });
                 let mut slot = CAPTURE.get_or_init(|| Mutex::new(None)).lock().unwrap();
                 GAVE_UP_GEN.store(START_GEN.load(Ordering::SeqCst), Ordering::SeqCst);
                 if let Some(handle) = slot.take() {
