@@ -215,6 +215,88 @@ mod imp {
         }
     }
 
+    /// The app the person was in when the recording started (its process id). 0: not known.
+    static TARGET_PID: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+    fn own_pid() -> i32 {
+        extern "C" {
+            fn getpid() -> i32;
+        }
+        unsafe { getpid() }
+    }
+
+    /// The process id of the app in front.
+    #[allow(unused_unsafe)]
+    fn frontmost_pid() -> Option<i32> {
+        use objc2_app_kit::NSWorkspace;
+        // NSWorkspace reads are thread-safe (appctx.rs reads the same value on the Fn thread).
+        unsafe {
+            let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+            Some(app.processIdentifier())
+        }
+    }
+
+    /// Which app must come back to the front before a paste: `Some(pid)` only when WhimprFlow
+    /// itself is in front and another, known app was in front when the recording started.
+    pub(crate) fn target_to_restore(front: Option<i32>, me: i32, remembered: i32) -> Option<i32> {
+        if front != Some(me) || remembered <= 0 || remembered == me {
+            return None;
+        }
+        Some(remembered)
+    }
+
+    /// Remember the app in front as the paste target. Called when a recording starts, while the
+    /// person's app still has the keyboard. With WhimprFlow itself in front there is no target.
+    pub fn remember_target() {
+        let me = own_pid();
+        let pid = frontmost_pid().filter(|&p| p != me).unwrap_or(0);
+        TARGET_PID.store(pid, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Give the front back to the app the person dictated into, when WhimprFlow took it.
+    ///
+    /// Bug fix (a user's report, Dec 15 2026: "it was storing the transcription in whimpr flow but
+    /// it wasn't pasting it into whatever i was using"). The pill is a normal window, so a click on
+    /// its Stop or Cancel button makes WhimprFlow the app in front. Cmd+V then went to WhimprFlow:
+    /// the words were kept in History and never typed. appctx.rs says "the pill overlay is
+    /// non-activating"; that holds only while nobody clicks it.
+    ///
+    /// Does nothing when another app is in front (the Fn key and the hotkey never move the front).
+    /// Returns true when the target app is in front again.
+    #[allow(unused_unsafe)]
+    pub fn return_to_target() -> bool {
+        use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+        use std::sync::atomic::Ordering;
+
+        let me = own_pid();
+        let Some(pid) = target_to_restore(frontmost_pid(), me, TARGET_PID.load(Ordering::SeqCst)) else {
+            return false;
+        };
+        let activated = unsafe {
+            match NSRunningApplication::runningApplicationWithProcessIdentifier(pid) {
+                // 1 << 1 = NSApplicationActivateIgnoringOtherApps. We are the app in front here, so
+                // macOS lets us hand the front to the other app.
+                Some(app) if !app.isTerminated() => app.activateWithOptions(NSApplicationActivationOptions(1 << 1)),
+                _ => false,
+            }
+        };
+        if !activated {
+            eprintln!("[whimpr] could not give the front back to the app that was dictated into");
+            return false;
+        }
+        // macOS switches apps a moment after the call: wait until the target is in front (at most
+        // 800 ms), then let its window take the keyboard before any keystroke goes out.
+        for _ in 0..40 {
+            if frontmost_pid() == Some(pid) {
+                std::thread::sleep(Duration::from_millis(120));
+                eprintln!("[whimpr] the front went back to the app that was dictated into");
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        false
+    }
+
     /// The Cmd+V keystrokes, as a balanced sequence: Command down, V down, V up, Command up.
     ///
     /// Bug fix (blind test r2, problem 2): this posted only V down and V up with the Command flag
@@ -275,7 +357,8 @@ mod imp {
 #[cfg(target_os = "macos")]
 pub use imp::{
     charged_to, input_monitoring_granted, is_trusted, microphone_authorization, paste_text,
-    prompt_accessibility, request_input_monitoring, request_microphone_access,
+    prompt_accessibility, remember_target, request_input_monitoring, request_microphone_access,
+    return_to_target,
 };
 
 #[cfg(target_os = "linux")]
@@ -319,6 +402,29 @@ pub fn input_monitoring_granted() -> bool {
 #[cfg(not(target_os = "macos"))]
 pub fn request_input_monitoring() -> bool {
     true
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod paste_target_tests {
+    use super::imp::target_to_restore;
+
+    /// The pill's Stop button makes WhimprFlow the app in front; only then, and only with a known
+    /// other app, does the front go back before the paste.
+    #[test]
+    fn the_front_goes_back_only_when_whimprflow_took_it() {
+        let me = 100;
+        // A click on the pill: we are in front, the person was in app 200.
+        assert_eq!(target_to_restore(Some(me), me, 200), Some(200));
+        // Fn or the hotkey ended the recording: the person's app is still in front.
+        assert_eq!(target_to_restore(Some(200), me, 200), None);
+        // The person moved to a third app while speaking: paste there, do not pull them back.
+        assert_eq!(target_to_restore(Some(300), me, 200), None);
+        // The recording started with WhimprFlow in front (the Hub): no target is known.
+        assert_eq!(target_to_restore(Some(me), me, 0), None);
+        assert_eq!(target_to_restore(Some(me), me, me), None);
+        // The front app cannot be read.
+        assert_eq!(target_to_restore(None, me, 200), None);
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]
