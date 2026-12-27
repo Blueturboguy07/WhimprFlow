@@ -62,6 +62,10 @@ footer button:disabled, footer button[aria-disabled=true] { opacity: .45; cursor
 
   // ---- What goes with a report ----
   const FILE = /[^\s"'`<>(]+\.(?:pdf|docx?|xlsx?|pptx?|txt|md|csv|rtf|png|jpe?g|gif|webp|heic|svg|psd|mp3|wav|m4a|flac|midi?|mp4|mov|mkv|webm|zip|srt|epub)\b/gi
+  // "Couldn't open Anna Miller: denied": all up to ": " is a name, also with no ending. The error behind it often has the name again.
+  const OPENED = /\b((?:could(?: not|n['’]t)|can(?:not|['’]t)|failed to|unable to) (?:open|place|read|write) )(?!propert|a named|the ['"]|<path>:)(.+?)(?=: )(?:: \2(?=: |$))*/gi
+  // A word with any ending, and the words before it. Not a version, a host, a type of error or a call in code.
+  const NAMED = /((?:^|: |["'`”’»][^\w\s"'`]* |https?:\/\/\S+ )(?:(?:could(?: not|n['’]t)|can(?:not|['’]t)|failed to|unable to) \w+ )?)(?:\w'(?=\w)|:(?=[^\s/])|[^:"'`])*[^\s:"'`]\.(?!(?:com|org|net|io)\b|\w*(?:error|exception)\b)(?:[a-z][a-z\d]+|7z|3ds|3mf|3gp|3fr)(?![a-z\d_@/\\(-]|\.\w|:\d|\)? is (?:not (?:a (?:function|constructor)|defined|iterable|an object)|undefined|null))/gi
   const PATH = /(?:file:\/\/|~[\\/]|\b[a-z]:[\\/]|\\\\[\w.-]+\\|\/(?:Users|home|root|Volumes|mnt|media|private|tmp|var)\/)[^"'`<>|:]*/gi
   const IP4 = /\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g // with its port
   const IP6 = /(^|[^\w:.])((?:\[(?=[\da-f:.]+(?:%\w+)?\]))?(?:[\da-f]{0,4}:){2,7}(?:(?:\d{1,3}\.){3}\d{1,3}|[\da-f]{0,4})(?:%\w+)?(?:\](?::\d+)?)?)(?![\w:])/gi // also a time such as 12:30:05, so clean() looks at it again
@@ -71,7 +75,7 @@ footer button:disabled, footer button[aria-disabled=true] { opacity: .45; cursor
     .replace(/Bearer\s+[^\s"']+/gi, 'Bearer <key>')
     .replace(/(?:pk_|pat_|pbt_|\bsk[-_]|\bgh[a-z]_|\beyJ|\bAIza)[\w.~+/=-]+/g, '<key>')
     .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/gi, '<email>')
-    .replace(/(https?:\/\/[^\s"'?#]+)[?#][^\s"']*/g, '$1').replace(PATH, '<path>').replace(FILE, '<file>')
+    .replace(/(https?:\/\/[^\s"'?#]+)[?#][^\s"']*/g, '$1').replace(PATH, '<path>').replace(OPENED, '$1<file>').replace(NAMED, '$1<file>').replace(FILE, '<file>')
     .replace(IP6, (all, before, ip) => /\d/.test(ip) && (ip.includes('::') || ip.split(':').length > 6) ? `${before}<address>` : all).replace(IP4, '<address>')
     .replace(/“[^”]*”|„[^“”]*[“”]|«[^»]*»/g, '“…”').replace(/".*"|".*$/, q => bare(q) ? q : '"…"')
     .replace(/(^|[\s([:=,])(['`][^'`]*['`])/g, (all, before, q) => bare(q) ? all : `${before}'…'`).trim()
