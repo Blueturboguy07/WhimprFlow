@@ -51,6 +51,9 @@ def page(part):  # a window that is new needs a new connection
         browser = pw.chromium.connect_over_cdp("http://127.0.0.1:9222")
     return wait(find, 40)
 OPEN = "() => !!document.querySelector('body > publik-report:not([floating])')"
+def size(w, h):  # the inside of the Hub in px, in front of all other windows
+    o, i = wintypes.RECT(), wintypes.RECT(); u.GetWindowRect(hub_w, ctypes.byref(o)); u.GetClientRect(hub_w, ctypes.byref(i))
+    u.SetWindowPos(hub_w, -1, 40, 10, w + o.right - o.left - i.right, h + o.bottom - o.top - i.bottom, 0x10); time.sleep(1)
 def press(h, q, sel): b = q.locator(sel).first.bounding_box(); click(h, b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
 def start(*args):
     subprocess.Popen([EXE, *args], stdout=open(OUT / "app.log", "ab"), stderr=subprocess.STDOUT)
@@ -95,7 +98,7 @@ try:
     time.sleep(3); shot("10-hub-first", hub_w); print("   first words of the Hub:", hub.locator("body").inner_text()[:200].replace("\n", " | "))
     if hub.get_by_text("Set up WhimprFlow").count():
         print("   setup:", hub.evaluate(UNDER)); hub.get_by_text("Skip for now").or_(hub.get_by_text("Enter WhimprFlow")).first.click()
-    u.SetWindowPos(hub_w, 0, 60, 40, 100, 100, 0x14); time.sleep(1); print("   smallest window:", rect(hub_w), hub.evaluate("[innerWidth, innerHeight]"))
+    size(720, 480); print("   smallest window:", rect(hub_w), hub.evaluate("[innerWidth, innerHeight]"))
     check("the marker is in the history on Home", wait(lambda: MARK in hub.locator("body").inner_text(), 10))
     nav = [t for t in ("Home", "Insights", "Dictionary", "Settings", "Help")]
     for i, name in enumerate(nav):
@@ -118,7 +121,7 @@ try:
     time.sleep(1.5); shot("15-file-window")
     import pywinauto.keyboard as kb
     kb.send_keys(str(big).replace(" ", "{SPACE}"), pause=.02); kb.send_keys("{ENTER}"); check("the picture is on the page", wait(lambda: hub.locator(".pics canvas").count() == 1, 15), hub.locator(".pics canvas").evaluate_all("c => c.map(x => [x.width, x.height])"))
-    hub.locator("input[type=email]").fill("tester@example.com"); u.SetWindowPos(hub_w, 0, 40, 20, 920, 660, 0x14); time.sleep(.7); shot("16-page-full", hub_w)
+    hub.locator("input[type=email]").fill("tester@example.com"); size(904, 640); shot("16-page-full", hub_w)
     print("   also sent:", hub.locator("small").all_inner_texts())
     # Failures keep the text
     server.mode = "sentence"; hub.locator("footer button").click(); wait(lambda: hub.locator("footer p").inner_text()); t = hub.locator("footer p").inner_text(); check("failure: the sentence of the server", t.startswith("Too many reports from this address."), t); shot("17-failure", hub_w)
@@ -131,7 +134,7 @@ except Exception as e: import traceback; traceback.print_exc(); check('part 2 ru
 try:
     def close_hub(): u.PostMessageW(hub_w, 0x10, 0, 0); return wait(lambda: not u.IsWindowVisible(hub_w), 5)
     def opened(name): ok = wait(lambda: u.IsWindowVisible(hub_w) and hub.evaluate(OPEN), 8); check(name + ": the Hub comes back with the page", ok); time.sleep(.6); shot("2-" + name.replace(" ", "-")); hub.keyboard.press("Escape"); wait(lambda: not hub.evaluate(OPEN))
-    check("the Hub closes to the tray", close_hub()); hint = wait(lambda: window("WhimprFlow is still running"), 6); print("   hint box:", hint); u.PostMessageW(hint, 0x10, 0, 0) if hint else None; time.sleep(1); tray = windows("tray_icon_app")[0][0]; u.SetCursorPos(500, 420); u.PostMessageW(tray, 6002, 0, 0x204); time.sleep(1.5); shot("20-tray-menu"); key(0x52); opened("tray item")
+    check("the Hub closes to the tray", close_hub()); hint = wait(lambda: window("WhimprFlow is still running"), 6); print("   hint box:", hint); u.PostMessageW(hint, 0x10, 0, 0) if hint else None; time.sleep(1); tray = windows("tray_icon_app")[0][0]; u.SetCursorPos(500, 420); u.PostMessageW(tray, 6002, 0, 0x205); time.sleep(1.5); shot("20-tray-menu"); key(0x52); opened("tray item")
     close_hub(); start("--report-a-bug"); opened("second start with --report-a-bug"); check("still one process", len(pids()) == 1)
     d = list((Path(os.environ["APPDATA"]) / r"Microsoft\Windows\Recent\CustomDestinations").glob("*.customDestinations-ms")); check("Windows holds a taskbar menu with the entry", any("--report-a-bug".encode("utf-16-le") in x.read_bytes() for x in d), len(d))
     try:

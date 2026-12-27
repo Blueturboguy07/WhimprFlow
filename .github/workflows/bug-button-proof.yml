@@ -60,6 +60,12 @@ jobs:
       - name: UI tests
         if: always()
         run: pnpm --dir ui test
+      - name: The repo's own usage counts check
+        if: always()
+        env:
+          PUBLIK_NO_AUTO_UPDATE: "1"
+          PUBLIK_NO_MOVE_PROMPT: "1"
+        run: python3 .github/scripts/publik-telemetry-smoke.py target/aarch64-apple-darwin/release/bundle/macos/WhimprFlow.app/Contents/MacOS/whimpr-tauri telemetry.json
   windows:
     runs-on: windows-latest
     timeout-minutes: 60
@@ -123,3 +129,13 @@ jobs:
       - name: Rust tests
         if: always()
         run: cargo test --release -p whimpr-core -p whimpr-tauri
+      - name: The repo's own checks of the installed app
+        if: always()
+        shell: powershell
+        env:
+          DO_NOT_TRACK: "1"
+          PUBLIK_NO_AUTO_UPDATE: "1"
+        run: |
+          python .github\scripts\publik-telemetry-smoke.py "$env:LOCALAPPDATA\WhimprFlow\whimpr-tauri.exe" telemetry.json
+          Write-Host "usage counts check: exit $LASTEXITCODE"
+          .\scripts\verify-windows.ps1 -OutDir proof-verify
