@@ -53,7 +53,7 @@ def page(part):  # a window that is new needs a new connection
 OPEN = "() => !!document.querySelector('body > publik-report:not([floating])')"
 def size(w, h):  # the inside of the Hub in px, in front of all other windows
     o, i = wintypes.RECT(), wintypes.RECT(); u.GetWindowRect(hub_w, ctypes.byref(o)); u.GetClientRect(hub_w, ctypes.byref(i))
-    u.SetWindowPos(hub_w, -1, 40, 10, w + o.right - o.left - i.right, h + o.bottom - o.top - i.bottom, 0x10); time.sleep(1)
+    u.SetWindowPos(wintypes.HWND(hub_w), wintypes.HWND(-1), 40, 10, w + o.right - o.left - i.right, h + o.bottom - o.top - i.bottom, 0x10); time.sleep(1)
 def press(h, q, sel): b = q.locator(sel).first.bounding_box(); click(h, b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
 def start(*args):
     subprocess.Popen([EXE, *args], stdout=open(OUT / "app.log", "ab"), stderr=subprocess.STDOUT)
@@ -98,7 +98,7 @@ try:
     time.sleep(3); shot("10-hub-first", hub_w); print("   first words of the Hub:", hub.locator("body").inner_text()[:200].replace("\n", " | "))
     if hub.get_by_text("Set up WhimprFlow").count():
         print("   setup:", hub.evaluate(UNDER)); hub.get_by_text("Skip for now").or_(hub.get_by_text("Enter WhimprFlow")).first.click()
-    size(720, 480); print("   smallest window:", rect(hub_w), hub.evaluate("[innerWidth, innerHeight]"))
+    size(720, 480); check("the Hub is 720 x 480, its smallest size", hub.evaluate("[innerWidth, innerHeight]") == [720, 480]); print("   smallest window:", rect(hub_w), hub.evaluate("[innerWidth, innerHeight]"))
     check("the marker is in the history on Home", wait(lambda: MARK in hub.locator("body").inner_text(), 10))
     nav = [t for t in ("Home", "Insights", "Dictionary", "Settings", "Help")]
     for i, name in enumerate(nav):
