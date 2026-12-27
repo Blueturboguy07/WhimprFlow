@@ -100,7 +100,7 @@ r = osa(DOCK + ' to click menu item "Report a Bug" of menu 1 of (first UI elemen
 js("main", "localStorage.clear(); 1"); time.sleep(1); proc.terminate(); proc.wait(10); time.sleep(2)
 subprocess.run(["open", "-n", "-a", os.path.abspath(APP)] + [x for k in ("PUBLIK_ORIGIN", "PUBLIK_APP_TOKEN", "PUBLIK_NO_AUTO_UPDATE", "PUBLIK_NO_MOVE_PROMPT", "DO_NOT_TRACK", "CI_DRIVER_PORT") for x in ("--env", f"{k}={env[k]}")]); wait(lambda: windows().get("main"), 60); time.sleep(5)
 class Found: pid = int(subprocess.run(["pgrep", "-n", "whimpr-tauri"], capture_output=True, text=True).stdout)
-proc = Found; shot("30-screen"); setup = js("main", "document.body.innerText.includes('Set up WhimprFlow')"); check("the set-up screen shows", setup, js("main", "document.body.innerText.slice(0, 120)"))
+proc = Found; shot("30-banner", hub()); js("main", "localStorage.clear(); location.reload(); 1"); time.sleep(4); shot("30-screen"); setup = js("main", "document.body.innerText.includes('Set up WhimprFlow')"); check("the set-up screen shows", setup, js("main", "document.body.innerText.slice(0, 120)"))
 print("   smallest window:", smallest()); g = js("main", UNDER); check("set-up screen: button at the top right, covers nothing", g["right"] == 16 and g["w"] == 32 and not g["covers"] and not g["scrolls"], g); shot("31-setup-smallest", hub())
 js("main", "[...document.querySelectorAll('div')].filter(e => getComputedStyle(e).overflowY === 'auto').forEach(e => { e.scrollTop = 1e6 }); 1"); g = js("main", UNDER); check("set-up screen scrolled: covers nothing", not g["covers"], g["covers"]); shot("32-setup-scrolled", hub())
 js("main", BUG + ".click(); 1"); check("set-up screen: the page opens", wait(lambda: js("main", OPEN))); time.sleep(.6); shot("33-setup-page", hub())
