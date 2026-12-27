@@ -7,6 +7,7 @@
 //! `whimpr://flowbar/state`, so the tray demo items prove the event pipeline.
 
 mod appctx;
+mod ci_driver;
 mod asr_model;
 mod autolearn;
 mod diag;
@@ -624,6 +625,7 @@ pub fn run() {
             // Update checks start at launch, before the gate, so a gate bug can be fixed by an
             // update. PUBLIK_NO_AUTO_UPDATE=1 turns them off (CI).
             updates::start(app.handle());
+            ci_driver::start(app.handle());
 
             // Regular app: shows in the Dock with a normal, focusable main window.
             // (Can switch to a menu-bar-only accessory app later for the Wispr look.)

@@ -1,0 +1,128 @@
+# ONLY on the branch ci/bug-button (never merged): the real app, "Report a Bug", pictures.
+name: bug button proof
+on:
+  push:
+    branches: ["ci/bug-button"]
+permissions:
+  contents: read
+concurrency:
+  group: bug-button-proof
+  cancel-in-progress: true
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 60
+    if: "!contains(github.event.head_commit.message, '[win]')"
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+      GGML_AVX: "ON"
+      GGML_AVX2: "ON"
+      GGML_FMA: "ON"
+      GGML_F16C: "ON"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          X=/Applications/Xcode_26.2.app
+          [ -d "$X" ] || X="$(ls -d /Applications/Xcode_26*.app | sort -V | head -1)"
+          sudo xcode-select -s "$X/Contents/Developer"
+          RT="$(xcrun clang --print-resource-dir)/lib/darwin/libclang_rt.osx.a"
+          echo "RUSTFLAGS=-C link-arg=$RT" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97.1"
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: universal
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm --dir ui install --frozen-lockfile
+      - run: scripts/fetch-speech-model.sh
+      - name: Build the app (arm64)
+        run: cd src-tauri && ../ui/node_modules/.bin/tauri build --target aarch64-apple-darwin --bundles app --config tauri.bundled-model.conf.json
+      - name: Proof
+        run: |
+          python3 -m venv venv && venv/bin/pip install -q pyobjc-framework-Quartz
+          for db in "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "/Library/Application Support/com.apple.TCC/TCC.db"; do sudo sqlite3 "$db" "select service, client, auth_value from access where service in ('kTCCServiceAccessibility','kTCCServiceScreenCapture','kTCCServiceAppleEvents') limit 40" || true; done
+          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          venv/bin/python ci/mac.py "$VERSION" target/aarch64-apple-darwin/release/bundle/macos/WhimprFlow.app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: proof-mac
+          path: proof
+          retention-days: 3
+      - name: Rust tests
+        if: always()
+        run: cargo test --release -p whimpr-core -p whimpr-tauri --target aarch64-apple-darwin
+      - name: UI tests
+        if: always()
+        run: pnpm --dir ui test
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    if: "!contains(github.event.head_commit.message, '[mac]')"
+    env:
+      CMAKE_C_FLAGS_RELEASE: "/MD /O2 /Ob2 /DNDEBUG"
+      CMAKE_CXX_FLAGS_RELEASE: "/MD /O2 /Ob2 /DNDEBUG /utf-8"
+      GGML_NATIVE: "OFF"
+      GGML_AVX: "ON"
+      GGML_AVX2: "ON"
+      GGML_FMA: "ON"
+      GGML_F16C: "ON"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - shell: pwsh
+        run: Add-Content $env:GITHUB_ENV "RUNNER_IMAGE_VERSION=$env:ImageVersion"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: image-${{ env.RUNNER_IMAGE_VERSION }}-o2-avx2
+          cache-on-failure: true
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: libclang 18 for bindgen
+        shell: pwsh
+        run: |
+          python -m pip install --quiet libclang==18.1.1 playwright pillow psutil pywinauto
+          $dir = (python -c "import clang, os; print(os.path.dirname(clang.__file__) + r'\native')").Trim()
+          "LIBCLANG_PATH=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - run: pnpm --dir ui install --frozen-lockfile
+      - shell: bash
+        run: scripts/fetch-speech-model.sh
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          Set-Location src-tauri
+          ..\ui\node_modules\.bin\tauri.CMD build --bundles nsis --config tauri.bundled-model.conf.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Proof
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem target\release\bundle\nsis\*-setup.exe | Select-Object -First 1).FullName
+          Start-Process -FilePath $installer -ArgumentList '/S' -Wait
+          $version = (Get-Content src-tauri\tauri.conf.json | ConvertFrom-Json).version
+          $env:PYTHONIOENCODING = 'utf-8'
+          python ci\win.py $version
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: proof-windows
+          path: proof
+          retention-days: 3
+      - name: Rust tests
+        if: always()
+        run: cargo test --release -p whimpr-core -p whimpr-tauri
