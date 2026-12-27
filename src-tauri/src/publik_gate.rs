@@ -171,7 +171,7 @@ fn shell(title: &str, main: &str) -> String {
 @media (prefers-color-scheme: dark) {{ :root {{ --bg: #1e1e1e; --fg: #f2f2f2; --muted: #a0a0a0; --line: #3a3a3a; --bug: #333333; }} }}
 html, body {{ margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; }}
 main {{ padding: 28px 28px 24px; }}
-h1 {{ font-size: 18px; font-weight: 600; margin: 0 0 10px; }}
+h1 {{ font-size: 18px; font-weight: 600; margin: 0 40px 10px 0; }}
 .body {{ margin: 0 0 8px; }}
 .note {{ margin: 0 0 8px; color: var(--muted); }}
 .row {{ display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }}

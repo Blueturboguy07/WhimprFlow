@@ -20,6 +20,7 @@
 :host { all: initial !important; display: inline-block !important; flex: none !important; position: relative !important; -webkit-app-region: no-drag !important; }
 :host([floating]) { position: fixed !important; z-index: var(--publik-report-z, 40) !important; right: calc(var(--pr-right) + env(safe-area-inset-right, 0px)) !important;
   top: calc(var(--pr-top) + env(safe-area-inset-top, 0px) + env(titlebar-area-height, 0px)) !important; }
+:host([page]) { position: fixed !important; } /* in the flow, it makes a window of 100% height scroll */
 @media print { :host { display: none !important; } }
 *, ::before, ::after { box-sizing: border-box; }
 button { all: unset; box-sizing: border-box; display: flex; align-items: center; justify-content: center; flex: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -223,6 +224,7 @@ footer button:disabled, footer button[aria-disabled=true] { opacity: .45; cursor
     dialog.addEventListener('close', gone) // Escape, and the back key on Android
     view?.addEventListener('resize', keyboard)
 
+    host.setAttribute('page', '')
     page = { host, dialog, mail, also, show, gone }
     show(); paint(host, innerWidth / 2, innerHeight / 2)
     document.body.append(host); dialog.showModal()
