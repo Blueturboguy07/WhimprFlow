@@ -56,8 +56,8 @@ STATS = {"sessions": [{"ts_unix": 1766800000, "words": 7, "duration_ms": 2000, "
 UNDER = """(() => { const host = document.querySelector('publik-report[floating], div > publik-report') ?? document.querySelector('a.bug');
   const b = (host.shadowRoot?.querySelector('.bug') ?? host).getBoundingClientRect(), bad = new Set();
   for (let i = 0; i < 49; i++) { const x = b.x + b.width * ((i % 7) + .5) / 7, y = b.y + b.height * ((i / 7 | 0) + .5) / 7;
-    for (const e of document.elementsFromPoint(x, y)) if (!host.contains(e) && !e.contains(host)) bad.add(e.localName + ':' + e.textContent.slice(0, 30)) }
-  return JSON.stringify({ x: b.x, y: b.y, w: b.width, h: b.height, right: innerWidth - b.right, inner: [innerWidth, innerHeight], covers: [...bad] }) })()"""
+    for (const e of document.elementsFromPoint(x, y)) if (!host.contains(e) && !e.contains(host) && (e.matches('button,a,input,select,textarea,img,svg,svg *') || [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()))) bad.add(e.localName + ':' + e.textContent.slice(0, 30)) }
+  return JSON.stringify({ x: b.x, y: b.y, w: b.width, h: b.height, right: innerWidth - b.right, inner: [innerWidth, innerHeight], scrolls: document.documentElement.scrollHeight > innerHeight, covers: [...bad] }) })()"""
 
 def check_report(check, server, name, text, key, pictures, version, os_name, never=(MARK, "ZEBRAQUARTZ")):
     r = server.reports[-1]; f = r["fields"]
