@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "report",
+  "description": "The window of \"Report a Bug\" before the sign-in closes itself.",
+  "windows": ["report"],
+  "permissions": ["core:window:allow-close"]
+}

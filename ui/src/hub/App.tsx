@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { font, palette } from "../tokens/values";
 import { theme } from "./theme";
+import { BugButton } from "../report/BugButton";
+import { opened, openIfAsked } from "../report/report";
 import { Onboarding } from "./Onboarding";
 import { Sidebar, type Page } from "./Sidebar";
 import { Home } from "./Home";
@@ -364,6 +366,24 @@ export function App() {
     return () => unlisten?.();
   }, []);
 
+  // "Report a Bug" from the tray, the Help menu, the Dock or the taskbar (src-tauri/src/publik_report.rs).
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    import("@tauri-apps/api/event")
+      .then(({ listen }) => listen("publik-report-open", openIfAsked))
+      .then((u) => (unlisten = u))
+      .then(openIfAsked)
+      .catch(() => {});
+    return () => unlisten?.();
+  }, []);
+
+  // The report names the pages that the person opened and the headline of an error (a fixed text, never dictated words).
+  const settingUp = !(status.accessibility && status.microphone) && !entered;
+  useEffect(() => opened(settingUp ? "set up" : page), [settingUp, page]);
+  useEffect(() => {
+    if (lastError) PublikReport.note(lastError.headline);
+  }, [lastError]);
+
   // The speech model (src-tauri/src/asr_model.rs). The popup opens when no
   // model loaded, and again when Rust says a dictation failed for that reason.
   // Listen first, then read, so a state change between the two isn't lost.
@@ -439,18 +459,21 @@ export function App() {
   };
 
   // Gate the app behind the setup wizard until the required permissions are granted.
-  if (!(status.accessibility && status.microphone) && !entered) {
+  if (settingUp) {
     return (
-      <Onboarding
-        badge={engineBadge(settings, publik, status)}
-        status={status}
-        refresh={refresh}
-        onEnter={markEntered}
-        publikSlot={publikCard(() => {
-          markEntered();
-          openOwnKeys();
-        }, true)}
-      />
+      <div style={{ height: "100vh", display: "flex", flexDirection: "column", background: theme.pageBg }}>
+        <BugButton />
+        <Onboarding
+          badge={engineBadge(settings, publik, status)}
+          status={status}
+          refresh={refresh}
+          onEnter={markEntered}
+          publikSlot={publikCard(() => {
+            markEntered();
+            openOwnKeys();
+          }, true)}
+        />
+      </div>
     );
   }
 
@@ -540,34 +563,37 @@ export function App() {
       {publik.notice && <PublikBanner notice={publik.notice} onDismiss={() => void publikDismissNotice().then(setPublik)} />}
       <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
         <Sidebar page={page} setPage={setPage} badge={engineBadge(settings, publik, status)} />
-        <main style={{ flex: 1, minWidth: 0, overflowY: "auto" }}>
-          <div style={{ padding: "36px 44px", margin: "0 auto", maxWidth: 1120 }}>
-            {page === "home" && (
-              <>
-                <div style={{ marginBottom: 20 }}>{publikCard(openOwnKeys)}</div>
-                <Home keyLabel={status.push_to_talk_label} />
-              </>
-            )}
-            {page === "insights" && <Insights />}
-            {page === "dictionary" && <DictionaryPane />}
-            {page === "settings" && (
-              <SettingsPane
-                settings={settings}
-                onChange={update}
-                status={status}
-                refresh={refresh}
-                publik={publik}
-                refreshPublik={refreshPublik}
-                setPublik={setPublik}
-                reloadSettings={reloadSettings}
-                openOwnKeys={ownKeysRequest}
-                onOwnKeysShown={() => setOwnKeysRequest(0)}
-              />
-            )}
-            {page === "help" && <Help status={status} />}
-            {soon && <ComingSoon icon={soon.icon} title={soon.title} desc={soon.desc} />}
-          </div>
-        </main>
+        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
+          <BugButton />
+          <main style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+            <div style={{ padding: "4px 44px 36px", margin: "0 auto", maxWidth: 1120 }}>
+              {page === "home" && (
+                <>
+                  <div style={{ marginBottom: 20 }}>{publikCard(openOwnKeys)}</div>
+                  <Home keyLabel={status.push_to_talk_label} />
+                </>
+              )}
+              {page === "insights" && <Insights />}
+              {page === "dictionary" && <DictionaryPane />}
+              {page === "settings" && (
+                <SettingsPane
+                  settings={settings}
+                  onChange={update}
+                  status={status}
+                  refresh={refresh}
+                  publik={publik}
+                  refreshPublik={refreshPublik}
+                  setPublik={setPublik}
+                  reloadSettings={reloadSettings}
+                  openOwnKeys={ownKeysRequest}
+                  onOwnKeysShown={() => setOwnKeysRequest(0)}
+                />
+              )}
+              {page === "help" && <Help status={status} />}
+              {soon && <ComingSoon icon={soon.icon} title={soon.title} desc={soon.desc} />}
+            </div>
+          </main>
+        </div>
       </div>
     </div>
   );

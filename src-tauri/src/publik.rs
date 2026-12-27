@@ -47,7 +47,7 @@ const APP_TOKEN: &str = match option_env!("PUBLIK_APP_TOKEN") {
 };
 const OS: &str = if cfg!(target_os = "macos") { "macos" } else if cfg!(windows) { "windows" } else { "linux" };
 
-fn origin() -> String { std::env::var("PUBLIK_ORIGIN").unwrap_or_else(|_| "https://publikhq.com".into()) } // PUBLIK_ORIGIN: tests only
+pub(crate) fn origin() -> String { std::env::var("PUBLIK_ORIGIN").unwrap_or_else(|_| "https://publikhq.com".into()) } // PUBLIK_ORIGIN: tests only
 pub fn default_base_url() -> String { format!("{}/api/v1", origin()) }
 
 #[allow(dead_code)]

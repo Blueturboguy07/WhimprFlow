@@ -35,7 +35,9 @@ arboard = "3"
 tauri-plugin-global-shortcut = "2"
 # The in-app speech model download (asr_model.rs): same reqwest build the
 # cleanup crate already compiles, and SHA-256 to check the file before use.
-reqwest = { version = "0.12", features = ["blocking", "rustls-tls"], default-features = false }
+reqwest = { version = "0.12", features = ["blocking", "json", "multipart", "rustls-tls"], default-features = false }
+# "Report a Bug" (publik_report.rs): the pictures come from the page in base64.
+base64 = "0.22"
 sha2 = "0.10"
 # publik.rs: the install ID and the usage-count ID are UUID v4.
 uuid = { version = "1", features = ["v4"] }
@@ -61,6 +63,11 @@ windows = { version = "0.58", features = [
     "Win32_System_Threading",
     "Win32_System_LibraryLoader",
     "Win32_System_ProcessStatus",
+    # "Report a Bug" in the taskbar menu (publik_report.rs).
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_Shell_PropertiesSystem",
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

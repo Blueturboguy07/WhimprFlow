@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WhimprFlow</title>
+    <style>
+      /* The colors of the sign-in window (src-tauri/src/publik_gate.rs). */
+      :root { color-scheme: light dark; --bg: #ffffff; --surface: #f0f0f0; --fg: #111111; --muted: #666666; --line: #d8d8d8; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #1e1e1e; --surface: #333333; --fg: #f2f2f2; --muted: #a0a0a0; --line: #4a4a4a; } }
+      body { margin: 0; background: var(--bg); }
+    </style>
+  </head>
+  <body>
+    <script type="module" src="/src/report/window.ts"></script>
+  </body>
+</html>

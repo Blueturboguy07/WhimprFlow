@@ -13,11 +13,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{AppHandle, Manager, Runtime, UriSchemeContext, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, UriSchemeContext, WebviewUrl, WebviewWindowBuilder};
 
 /// The URI scheme that serves the gate page. Register it on the Builder with `protocol`.
 pub const SCHEME: &str = "publikgate";
-const LABEL: &str = "publik-gate";
+pub const LABEL: &str = "publik-gate";
 
 /// What the gate shows right now, and where a button press goes.
 struct Showing {
@@ -52,8 +52,8 @@ where
     }
 }
 
-/// The scheme handler: `/press?id=<button>` presses a button; every path answers with the page.
-pub fn protocol<R: Runtime>(_ctx: UriSchemeContext<'_, R>, req: tauri::http::Request<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
+/// The scheme handler: `/press?id=<button>` presses a button, `/report` opens "Report a Bug"; every path answers with the page.
+pub fn protocol(ctx: UriSchemeContext<'_, tauri::Wry>, req: tauri::http::Request<Vec<u8>>) -> tauri::http::Response<Vec<u8>> {
     let uri = req.uri();
     if uri.path() == "/press" {
         let id = uri.query().unwrap_or("").strip_prefix("id=").unwrap_or("");
@@ -62,6 +62,9 @@ pub fn protocol<R: Runtime>(_ctx: UriSchemeContext<'_, R>, req: tauri::http::Req
                 let _ = s.tx.send(*b);
             }
         }
+    }
+    if uri.path() == "/report" {
+        crate::publik_report::open(ctx.app_handle());
     }
     let html = SHOWING.lock().unwrap().as_ref().map(|s| s.html.clone()).unwrap_or_else(waiting);
     tauri::http::Response::builder()
@@ -164,8 +167,8 @@ fn shell(title: &str, main: &str) -> String {
         r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{title}</title>
 <style>
-:root {{ color-scheme: light dark; --bg: #ffffff; --fg: #111111; --muted: #666666; --line: #d8d8d8; --accent: #0a84ff; --accent-fg: #ffffff; }}
-@media (prefers-color-scheme: dark) {{ :root {{ --bg: #1e1e1e; --fg: #f2f2f2; --muted: #a0a0a0; --line: #3a3a3a; }} }}
+:root {{ color-scheme: light dark; --bg: #ffffff; --fg: #111111; --muted: #666666; --line: #d8d8d8; --bug: #f0f0f0; --accent: #0a84ff; --accent-fg: #ffffff; }}
+@media (prefers-color-scheme: dark) {{ :root {{ --bg: #1e1e1e; --fg: #f2f2f2; --muted: #a0a0a0; --line: #3a3a3a; --bug: #333333; }} }}
 html, body {{ margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; }}
 main {{ padding: 28px 28px 24px; }}
 h1 {{ font-size: 18px; font-weight: 600; margin: 0 0 10px; }}
@@ -174,9 +177,11 @@ h1 {{ font-size: 18px; font-weight: 600; margin: 0 0 10px; }}
 .row {{ display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }}
 .btn {{ display: inline-block; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; color: var(--fg); text-decoration: none; background: transparent; }}
 .btn.primary {{ background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }}
-.btn:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
+.bug {{ position: absolute; top: 16px; right: 16px; display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; color: var(--fg); background: var(--bug); }}
+.btn:focus-visible, .bug:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
 </style></head>
-<body><main><h1>{title}</h1>{main}</main></body></html>"#
+<body><main><h1>{title}</h1>{main}</main>
+<a class="bug" href="/report" title="Report a Bug" aria-label="Report a Bug"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 12a4 4 0 0 1 8 0v4a4 4 0 0 1-8 0Z M12 12v8 M9.5 8.3a2.5 2.5 0 0 1 5 0 M8 14H3.5 M20.5 14H16 M8.3 10.8 5 8.5 M15.7 10.8 19 8.5 M8.5 17.8 5.5 20 M15.5 17.8l3 2.2"/></svg></a></body></html>"#
     )
 }
 
@@ -192,6 +197,7 @@ mod tests {
         assert!(html.contains("Waiting for you to sign in in your browser."));
         assert!(html.contains(r#"href="/press?id=sign_in""#));
         assert_eq!(html.matches("class=\"btn").count(), 1);
+        assert!(html.contains(r#"href="/report" title="Report a Bug""#)); // a person who cannot sign in can report that
         let s = publik::gate_screen("unreachable", None, None, Some("a <b> & c".into()));
         assert!(page(&s).contains("a &lt;b&gt; &amp; c"));
     }

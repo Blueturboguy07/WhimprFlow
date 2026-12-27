@@ -16,7 +16,7 @@ function stripCrossorigin(): Plugin {
   };
 }
 
-// Two entry points: the always-resident overlay (Flow Bar) and the Hub.
+// Three entry points: the always-resident overlay (Flow Bar), the Hub, and "Report a Bug" before the sign-in.
 export default defineConfig({
   plugins: [react(), stripCrossorigin()],
   clearScreen: false,
@@ -27,6 +27,7 @@ export default defineConfig({
       input: {
         hub: resolve(__dirname, "index.html"),
         overlay: resolve(__dirname, "overlay.html"),
+        report: resolve(__dirname, "report.html"),
       },
     },
   },
