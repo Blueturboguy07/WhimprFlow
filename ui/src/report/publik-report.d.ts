@@ -9,7 +9,7 @@ declare global {
     screenshots: string[]
   }
   interface PublikReportAnswer { ok: boolean; error?: string; statusPath?: string }
-  interface PublikReportColors { bg?: string; surface?: string; text?: string; muted?: string; line?: string; warn?: string }
+  interface PublikReportColors { bg?: string; surface?: string; text?: string; muted?: string; line?: string; warn?: string; /** A CSS font-family. */ font?: string }
   interface PublikReportOptions {
     /** The name that people read. */
     app?: string
@@ -28,12 +28,14 @@ declare global {
     offset?: { top?: number; right?: number }
     /** The publik install key (pk_...), only when the page sends the report itself. */
     key?: string | null | (() => string | null | Promise<string | null>)
-    /** true: `send` adds the publik install key of the person. The page then says so. */
+    /** true: `send` adds the publik install key of the app, also before the sign-in. The page then says so. */
     signedIn?: boolean
     /** Sends the report through the main process or a server of the app. */
     send?: (report: PublikReportData) => Promise<PublikReportAnswer>
     /** Fixed names of the pages that the person opened, oldest first. No titles, no addresses. */
     pages?: string[] | (() => string[])
+    /** false: the module keeps no error texts of the system. For an app with health data or other private data. */
+    errors?: boolean
     /** CSS colors; 'var(--card)' follows the theme of the app. */
     colors?: PublikReportColors | { light: PublikReportColors; dark: PublikReportColors }
     /** Texts of the page in the language of the app. The names are in WORDS in publik-report.js. */
@@ -43,7 +45,8 @@ declare global {
     /** Returns a function that takes the button away. */
     mount(options?: PublikReportOptions): () => void
     openReport(): void
-    closeReport(): void
+    /** Returns true when the page was open. */
+    closeReport(): boolean
     /** Adds an error text that the app showed to "Messages". */
     note(text: string): void
     clean(text: unknown): string

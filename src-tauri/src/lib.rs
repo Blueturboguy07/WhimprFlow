@@ -613,6 +613,7 @@ pub fn run() {
             publik::publik_open_link,
             publik_report::publik_report,
             publik_report::publik_report_info,
+            publik_report::publik_report_keep,
             publik_report::publik_report_asked
         ])
         .on_window_event(publik_report::window_event)

@@ -7,6 +7,7 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use reqwest::multipart::{Form, Part};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
@@ -23,6 +24,21 @@ const LABEL: &str = "report";
 /// The Hub must open the page. It asks when it starts and on every "publik-report-open", so a call that comes before
 /// the Hub listens is not lost.
 static ASKED: AtomicBool = AtomicBool::new(false);
+
+/// The text that is not sent yet, in memory only: the report window before the sign-in closes with the sign-in window.
+static DRAFT: Mutex<Draft> = Mutex::new(Draft { text: String::new(), email: String::new() });
+
+#[derive(Clone, serde::Serialize)]
+pub struct Draft {
+    text: String,
+    email: String,
+}
+
+/// The page calls it on every change, and with an empty text after the report is sent.
+#[tauri::command]
+pub fn publik_report_keep(text: String, email: String) {
+    *DRAFT.lock().unwrap_or_else(|e| e.into_inner()) = Draft { text, email };
+}
 
 #[derive(serde::Deserialize)]
 pub struct Report {
@@ -64,6 +80,7 @@ pub struct Info {
     version: &'static str,
     /// A Mac's web view hides the version of macOS and the model.
     os: Option<String>,
+    draft: Draft,
 }
 
 #[tauri::command]
@@ -76,7 +93,7 @@ pub async fn publik_report_info() -> Info {
         .map(|o| format!("macOS {}", String::from_utf8_lossy(&o.stdout).trim().replace('\n', ", ")));
     #[cfg(not(target_os = "macos"))]
     let os = None;
-    Info { version: publik::APP_VERSION, os }
+    Info { version: publik::APP_VERSION, os, draft: DRAFT.lock().unwrap_or_else(|e| e.into_inner()).clone() }
 }
 
 /// Must the Hub open the page now? True once for each call.
@@ -235,6 +252,14 @@ mod tests {
             String::from_utf8_lossy(&all).into_owned()
         });
         (url, got)
+    }
+
+    #[test]
+    fn the_unsent_text_stays_for_the_next_window() {
+        publik_report_keep("I cannot sign in.".into(), "a@b.co".into());
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let draft = rt.block_on(publik_report_info()).draft;
+        assert_eq!((draft.text.as_str(), draft.email.as_str()), ("I cannot sign in.", "a@b.co"));
     }
 
     #[test]

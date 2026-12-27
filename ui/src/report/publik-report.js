@@ -9,7 +9,7 @@
     title: 'Report a Bug', close: 'Close', what: 'What went wrong?', whatHint: 'What did you do? What happened? What did you expect?',
     pictures: 'Screenshots (optional)', picture: 'Screenshot', add: 'Add Screenshot', remove: 'Remove Screenshot', badPicture: 'This picture does not open.',
     email: 'Email (optional)', emailHint: 'We write to you when it is fixed', badEmail: 'Check the email address.',
-    also: 'Also sent:', key: 'Your publik sign-in goes with it when you are signed in, so that we can answer to your account.', send: 'Send Report', sending: 'Sending...', sent: 'Report sent', thanks: 'Thank you. It is now with the people who build {app}.', done: 'Done',
+    also: 'Also sent:', key: 'The publik key of this app goes with it too, if there is one. When you are signed in, we can then answer to your publik account.', send: 'Send Report', sending: 'Sending...', sent: 'Report sent', thanks: 'Thank you. It is now with the people who build {app}.', done: 'Done',
     failed: 'The report was not sent. Check your internet connection and try again.', kept: 'Your text stays here.',
   }
   const LIGHT = { bg: '#ffffff', surface: '#f0f1f3', text: '#111317', muted: '#5d6673', line: '#c4c9d0', warn: '#a34700' }
@@ -30,13 +30,13 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-
 .bug { position: relative; width: 32px; height: 32px; border-radius: 50%; background: var(--pr-surface); color: var(--pr-text); -webkit-app-region: no-drag; }
 :host([floating]) .bug { width: 36px; height: 36px; }
 @media (pointer: coarse) { .bug::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; } }
-dialog { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; flex-direction: column; overflow: hidden; -webkit-app-region: no-drag;
-  padding: env(safe-area-inset-top, 0px) 0 calc(env(safe-area-inset-bottom, 0px) + var(--pr-keys, 0px)); background: var(--pr-bg); color: var(--pr-text); font: 14px/20px system-ui, -apple-system, "Segoe UI", sans-serif; }
+dialog { color-scheme: var(--pr-scheme); position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; flex-direction: column; overflow: hidden; -webkit-app-region: no-drag;
+  padding: env(safe-area-inset-top, 0px) 0 calc(env(safe-area-inset-bottom, 0px) + var(--pr-keys, 0px)); background: var(--pr-bg); color: var(--pr-text); font: 14px/20px var(--pr-font, system-ui, -apple-system, "Segoe UI", sans-serif); }
 dialog[open] { display: flex; }
 dialog::backdrop { background: rgba(0, 0, 0, .5); -webkit-app-region: no-drag; }
 header { flex: none; display: grid; grid-template-columns: 56px 1fr 56px; align-items: center; height: 56px; text-align: center; }
 header button { width: 44px; height: 44px; margin: 6px; border-radius: 12px; }
-h1, h2, p { margin: 0; } h1 { font-size: 16px; line-height: 20px; font-weight: 620; }
+h1, h2, p { margin: 0; } h1 { font-size: 16px; line-height: 20px; font-weight: 620; outline: 0; }
 main { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 4px 16px 24px; }
 label, .label { display: block; margin: 20px 0 8px; font-weight: 620; } label:first-child { margin-top: 0; }
 textarea, input { display: block; width: 100%; height: 48px; margin: 0; padding: 0 14px; border: 1px solid var(--pr-line); border-radius: 12px; outline: 0; appearance: none; background: var(--pr-surface); color: var(--pr-text); font: inherit; font-size: 16px; line-height: 23px; user-select: text; -webkit-user-select: text; }
@@ -63,13 +63,16 @@ footer button:disabled, footer button[aria-disabled=true] { opacity: .45; cursor
   // ---- What goes with a report ----
   const FILE = /[^\s"'`<>(]+\.(?:pdf|docx?|xlsx?|pptx?|txt|md|csv|rtf|png|jpe?g|gif|webp|heic|svg|psd|mp3|wav|m4a|flac|midi?|mp4|mov|mkv|webm|zip|srt|epub)\b/gi
   const PATH = /(?:file:\/\/|~[\\/]|\b[a-z]:[\\/]|\\\\[\w.-]+\\|\/(?:Users|home|root|Volumes|mnt|media|private|tmp|var)\/)[^"'`<>|:]*/gi
+  const IP4 = /\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b/g // with its port
+  const IP6 = /(^|[^\w:.])((?:\[(?=[\da-f:.]+(?:%\w+)?\]))?(?:[\da-f]{0,4}:){2,7}(?:(?:\d{1,3}\.){3}\d{1,3}|[\da-f]{0,4})(?:%\w+)?(?:\](?::\d+)?)?)(?![\w:])/gi // also a time such as 12:30:05, so clean() looks at it again
   const bare = quoted => /^.(?:[a-z_$][\w$]*|<\w+>).$/i.test(quoted)
-  /** Takes keys, mail addresses, paths, names of files and quoted contents out of an error text. */
+  /** Takes keys, mail and network addresses, paths, names of files and quoted contents out of an error text. */
   const clean = text => String(text ?? '').slice(0, 1000).replace(/\s+/g, ' ')
     .replace(/Bearer\s+[^\s"']+/gi, 'Bearer <key>')
     .replace(/(?:pk_|pat_|pbt_|\bsk[-_]|\bgh[a-z]_|\beyJ|\bAIza)[\w.~+/=-]+/g, '<key>')
     .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/gi, '<email>')
     .replace(/(https?:\/\/[^\s"'?#]+)[?#][^\s"']*/g, '$1').replace(PATH, '<path>').replace(FILE, '<file>')
+    .replace(IP6, (all, before, ip) => /\d/.test(ip) && (ip.includes('::') || ip.split(':').length > 6) ? `${before}<address>` : all).replace(IP4, '<address>')
     .replace(/“[^”]*”|„[^“”]*[“”]|«[^»]*»/g, '“…”').replace(/".*"|".*$/, q => bare(q) ? q : '"…"')
     .replace(/(^|[\s([:=,])(['`][^'`]*['`])/g, (all, before, q) => bare(q) ? all : `${before}'…'`).trim()
 
@@ -80,8 +83,9 @@ footer button:disabled, footer button[aria-disabled=true] { opacity: .45; cursor
     if (!text || /^ResizeObserver loop/.test(text) || faults[faults.length - 1] === text) return
     if (faults.push(text) > 5) faults.shift()
   }
-  globalThis.addEventListener?.('error', e => { if (e.message) note(e.message) })
-  globalThis.addEventListener?.('unhandledrejection', e => note(e.reason?.message ?? e.reason))
+  // errors: false (an app with health data or other private data) keeps no text of an error that comes from the system.
+  globalThis.addEventListener?.('error', e => { if (e.message && options.errors !== false) note(e.message) })
+  globalThis.addEventListener?.('unhandledrejection', e => { if (options.errors !== false) note(e.reason?.message ?? e.reason) })
 
   const UA = globalThis.navigator?.userAgent ?? ''
   const system = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1) ? 'ios' : /Android/.test(UA) ? 'android' : /Windows/.test(UA) ? 'windows' : /Mac/.test(UA) ? 'macos' : 'linux'
@@ -117,6 +121,8 @@ footer button:disabled, footer button[aria-disabled=true] { opacity: .45; cursor
   // ---- The page. The draft stays here when the page closes, until it is sent. ----
   const draft = { text: '', email: '', pictures: [] }
   let options = { slug: APP_SLUG, app: 'This app', platform: system }, device = system, state = '', error = '', page = null, sheet, probe
+  /** Electron: the main process keeps the text too, because a sign-in window goes away. */
+  const keep = () => options.keep?.({ text: draft.text, email: draft.email })
   const words = () => ({ ...WORDS, ...(typeof options.lang === 'function' ? options.lang() : options.lang) })
 
   // No innerHTML and no style attribute: a strict Content-Security-Policy refuses them.
@@ -153,7 +159,7 @@ footer button:disabled, footer button[aria-disabled=true] { opacity: .45; cursor
     const under = document.elementsFromPoint(x, y).filter(e => e.localName !== 'publik-report').map(e => light(getComputedStyle(e).backgroundColor)).find(l => l !== null)
     const dark = under === undefined ? light(getComputedStyle(document.body).color) > 128 : under < 128
     const own = options.colors ?? {}
-    for (const [name, value] of Object.entries({ ...(dark ? DARK : LIGHT), ...(own[dark ? 'dark' : 'light'] ?? own) })) host.style.setProperty(`--pr-${name}`, value)
+    for (const [name, value] of Object.entries({ scheme: dark ? 'dark' : 'light', ...(dark ? DARK : LIGHT), ...(own[dark ? 'dark' : 'light'] ?? own) })) host.style.setProperty(`--pr-${name}`, value)
   }
 
   async function addPictures(files) {
@@ -178,26 +184,29 @@ footer button:disabled, footer button[aria-disabled=true] { opacity: .45; cursor
     const report = { slug: options.slug, version: options.version ?? '', platform: options.platform, email: draft.email.trim(), description: `${draft.text.trim()}\n\n${page.also.textContent}`, screenshots: draft.pictures.map(c => c.jpeg) }
     state = 'sending'; error = ''; page.show()
     const answer = await Promise.race([Promise.resolve(report).then(options.send ?? direct).catch(() => null), new Promise(done => setTimeout(done, 65_000))])
-    if (answer?.ok === true) { state = 'sent'; draft.text = ''; draft.pictures = [] } else {
+    if (answer?.ok === true) { state = 'sent'; draft.text = ''; draft.pictures = []; keep() } else {
       state = ''
       error = `${typeof answer?.error === 'string' && /\S\s+\S/.test(answer.error) ? answer.error.slice(0, 200) : w.failed} ${w.kept}`
     }
     page?.show()
   }
 
+  /** False also between Escape and the 'close' event, which comes with the next frame. */
+  const isOpen = () => Boolean(page?.dialog.open && page.dialog.isConnected)
   function openReport() {
-    if (page?.dialog.isConnected || !document.body) return
+    if (isOpen() || !document.body) return
+    page?.gone()
     if (state === 'sent') state = ''
     const w = words(), field = (tag, id, text, props) => [el('label', { htmlFor: id, textContent: text }), el(tag, { id, ...props })]
-    const [whatLabel, what] = field('textarea', 'what', w.what, { maxLength: MOST, placeholder: w.whatHint, value: draft.text, oninput: () => { draft.text = what.value; error = ''; show() } })
-    const [mailLabel, mail] = field('input', 'mail', w.email, { type: 'email', autocomplete: 'email', maxLength: 320, placeholder: w.emailHint, value: draft.email, oninput: () => { draft.email = mail.value } })
+    const [whatLabel, what] = field('textarea', 'what', w.what, { maxLength: MOST, placeholder: w.whatHint, value: draft.text, oninput: () => { draft.text = what.value; error = ''; keep(); show() } })
+    const [mailLabel, mail] = field('input', 'mail', w.email, { type: 'email', autocomplete: 'email', maxLength: 320, placeholder: w.emailHint, value: draft.email, oninput: () => { draft.email = mail.value; keep() } })
     const file = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: () => { addPictures(file.files).then(() => { file.value = '' }) } })
     const pics = el('div', { className: 'pics', aria: { role: 'group', label: w.pictures } }), also = el('small', { textContent: details() })
     const add = el('button', { type: 'button', className: 'add', onclick: () => file.click(), aria: { label: w.add } }, icon(PLUS))
     const fields = el('div', null, whatLabel, what, el('div', { className: 'label', textContent: w.pictures }), pics, file, mailLabel, mail, el('small', { textContent: w.also }), also, el('small', { textContent: w.key, hidden: !(options.key || options.signedIn) }))
     const sent = el('div', { className: 'sent', aria: { role: 'status' } }), alert = el('p', { aria: { role: 'alert' } }), go = el('button', { type: 'button', onclick: submit })
     const dialog = el('dialog', { aria: { label: w.title } },
-      el('header', null, el('button', { type: 'button', onclick: closeReport, aria: { label: w.close } }, icon(CROSS)), el('h1', { textContent: w.title })), el('main', null, fields, sent), el('footer', null, alert, go))
+      el('header', null, el('button', { type: 'button', onclick: closeReport, aria: { label: w.close } }, icon(CROSS)), el('h1', { textContent: w.title, tabIndex: -1, autofocus: true })), el('main', null, fields, sent), el('footer', null, alert, go))
     const host = makeHost(dialog), view = globalThis.visualViewport
 
     function show() {
@@ -220,25 +229,31 @@ footer button:disabled, footer button[aria-disabled=true] { opacity: .45; cursor
     dialog.addEventListener('paste', e => { if (e.clipboardData.files.length) { e.preventDefault(); addPictures(e.clipboardData.files) } })
     // Without this, a picture that a person drops here replaces the whole window of the app.
     for (const type of ['dragover', 'drop']) dialog.addEventListener(type, e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); if (type === 'drop') addPictures(e.dataTransfer.files) } })
-    const gone = () => { if (page?.dialog === dialog) page = null; host.remove(); view?.removeEventListener('resize', keyboard) }
-    dialog.addEventListener('close', gone) // Escape, and the back key on Android
+    const focus = () => { if (!/ios|android/.test(system) && matchMedia('(pointer: fine)').matches) what.focus() } // on a phone it opens the keyboard over the page
+    // A dialog that the app opens now by itself (a welcome page after the start) must not cover this page.
+    const above = new MutationObserver(list => { if (dialog.open && list.some(m => m.target.localName === 'dialog' && m.target.open)) { dialog.close(); dialog.showModal(); focus() } })
+    const gone = () => { if (page?.dialog === dialog) page = null; host.remove(); above.disconnect(); view?.removeEventListener('resize', keyboard) }
+    dialog.addEventListener('close', () => { if (!dialog.open) gone() }) // Escape, and the back key on Android
     view?.addEventListener('resize', keyboard)
 
     host.setAttribute('page', '')
     page = { host, dialog, mail, also, show, gone }
     show(); paint(host, innerWidth / 2, innerHeight / 2)
     document.body.append(host); dialog.showModal()
-    if (matchMedia('(pointer: fine)').matches) what.focus()
+    above.observe(document.body, { subtree: true, attributeFilter: ['open'] })
+    focus()
     readDevice().then(text => { device = text; also.textContent = details() })
   }
-  const closeReport = () => { const open = page; open?.dialog.close(); open?.gone() }
+  /** Returns true when the page was open: the back key of a phone then has done its work. */
+  const closeReport = () => { const was = isOpen(), old = page; old?.dialog.close(); old?.gone(); return was }
 
   /** Puts the button at the top right, or into `target` / left of `before`. Returns a function that takes it away. */
   function mount(given = {}) {
     const bridge = globalThis.publikReportBridge // Electron: see electron-preload.cjs
-    options = { ...options, ...bridge?.info, ...(bridge && { send: bridge.send }), ...given }
+    if (given.errors === false && options.errors !== false) faults.length = 0 // what came before this call
+    options = { ...options, ...bridge?.info, ...(bridge && { send: bridge.send, keep: bridge.keep }), ...given }
     if (!options.slug) console.error('publik-report: write the slug of the app in APP_SLUG')
-    if (bridge && !mount.wired) { mount.wired = true; bridge.onOpen(openReport) }
+    if (bridge && !mount.wired) { mount.wired = true; Object.assign(draft, bridge.info.draft); bridge.onOpen(openReport) }
     if (given.target === null) return () => {} // no button: the app opens the page from its own menu
     const host = makeHost(el('button', { type: 'button', className: 'bug', title: words().title, onclick: openReport, aria: { label: words().title } }, icon(BUG, 20)))
     const find = at => typeof at === 'string' ? document.querySelector(at) : at

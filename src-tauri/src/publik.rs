@@ -47,7 +47,9 @@ const APP_TOKEN: &str = match option_env!("PUBLIK_APP_TOKEN") {
 };
 const OS: &str = if cfg!(target_os = "macos") { "macos" } else if cfg!(windows) { "windows" } else { "linux" };
 
-pub(crate) fn origin() -> String { std::env::var("PUBLIK_ORIGIN").unwrap_or_else(|_| "https://publikhq.com".into()) } // PUBLIK_ORIGIN: tests only
+pub(crate) fn origin() -> String { std::env::var("PUBLIK_ORIGIN").ok().filter(|o| is_test_origin(o)).unwrap_or_else(|| "https://publikhq.com".into()) } // PUBLIK_ORIGIN: tests only
+/// Only a server on this computer can stand in for publik, so the key cannot go to another one.
+fn is_test_origin(origin: &str) -> bool { origin.strip_prefix("http://127.0.0.1:").is_some_and(|port| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())) }
 pub fn default_base_url() -> String { format!("{}/api/v1", origin()) }
 
 #[allow(dead_code)]
@@ -1044,6 +1046,14 @@ mod tests {
             }
         });
         origin
+    }
+
+    #[test]
+    fn publik_origin_counts_only_for_a_server_on_this_computer() {
+        assert!(is_test_origin("http://127.0.0.1:8812"));
+        for bad in ["", "https://evil.example", "http://127.0.0.1:", "http://127.0.0.1:1@evil.example", "http://127.0.0.1:1.evil.example", "http://localhost:8812"] {
+            assert!(!is_test_origin(bad), "{bad}");
+        }
     }
 
     /// A temp publik folder that holds this computer's credential with `choice`, and the stand-in.
