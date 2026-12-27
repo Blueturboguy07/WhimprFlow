@@ -63,10 +63,15 @@ jobs:
     if: needs.guard.outputs.build == 'true'
     runs-on: windows-latest
     timeout-minutes: 90
-    # Optimized whisper.cpp: see the same block in publik-build.yml.
+    # Optimized whisper.cpp for a fixed CPU set: see the same block in publik-build.yml.
     env:
       CMAKE_C_FLAGS_RELEASE: "/MD /O2 /Ob2 /DNDEBUG"
       CMAKE_CXX_FLAGS_RELEASE: "/MD /O2 /Ob2 /DNDEBUG /utf-8"
+      GGML_NATIVE: "OFF"
+      GGML_AVX: "ON"
+      GGML_AVX2: "ON"
+      GGML_FMA: "ON"
+      GGML_F16C: "ON"
     steps:
       - uses: actions/checkout@v4
 
@@ -82,7 +87,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: image-${{ env.RUNNER_IMAGE_VERSION }}-o2
+          key: image-${{ env.RUNNER_IMAGE_VERSION }}-o2-avx2
 
       - uses: pnpm/action-setup@v4
         with:
