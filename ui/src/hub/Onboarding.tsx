@@ -137,14 +137,15 @@ export function Onboarding({
   return (
     <div
       style={{
-        height: "100vh",
+        flex: 1,
+        minHeight: 0,
         overflowY: "auto",
         boxSizing: "border-box",
         display: "flex",
         background: theme.pageBg,
         color: theme.textBody,
         fontFamily: font.ui,
-        padding: 24,
+        padding: "0 24px 24px",
       }}
     >
       <div style={{ width: 560, maxWidth: "100%", margin: "auto" }}>

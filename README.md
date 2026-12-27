@@ -155,6 +155,10 @@ WhimprFlow sends two small usage events to publik: `app_opened` at each launch a
 
 To turn it off, set `DO_NOT_TRACK=1` (or `PUBLIK_TELEMETRY=0`) in the environment, or put `"usage": false` in `consent.json` in the publik folder (`~/Library/Application Support/publik` on macOS, `%LOCALAPPDATA%\publik` on Windows). Then nothing is sent and no install ID is made. Details: https://publikhq.com/skills/telemetry.md
 
+## Report a Bug
+
+The round button at the top right, and "Report a Bug" on the app's icon (menu bar or tray menu; on a Mac also the Help menu and the Dock menu, on Windows also the taskbar menu), open a page that goes to publik. The page shows everything that it sends: your text, the pictures you add, your email address if you give it, the version, the system, the pages you opened and the last error messages. It never holds dictated text or audio.
+
 ## Notes & disclaimers
 
 - **Not affiliated with, endorsed by, or connected to Wispr Flow or any other product.** WhimprFlow is an independent, from-scratch reimplementation of the dictation workflow, with its own name, branding, colors, strings, and code. No third-party code or assets are included.

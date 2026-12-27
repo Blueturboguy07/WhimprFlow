@@ -16,7 +16,10 @@ mod move_app;
 mod paste;
 mod permissions;
 mod publik;
+#[cfg(target_os = "macos")]
+mod publik_dock;
 mod publik_gate;
+mod publik_report;
 mod updates;
 #[cfg(target_os = "windows")]
 mod win;
@@ -493,9 +496,10 @@ fn start_app(app: &tauri::AppHandle, (_key, wallet, choice): publik_gate::Gate) 
     let open = MenuItem::with_id(app, "open", "Open WhimprFlow", true, None::<&str>)?;
     // The update check by hand (src/updates.rs). The tray is the one menu on both platforms.
     let updates_item = MenuItem::with_id(app, "updates", "Check for Updates…", true, None::<&str>)?;
+    let report_item = MenuItem::with_id(app, publik_report::MENU_ID, "Report a Bug", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Quit WhimprFlow", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &updates_item, &sep, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &updates_item, &report_item, &sep, &quit])?;
 
     // macOS: a click on the menu bar icon opens its menu, as menu bar icons do. Windows and
     // Linux: a left click opens the Hub, a right click the menu. Bug fix (blind test r2,
@@ -553,7 +557,11 @@ pub fn run() {
     // re-activates the existing instance, so this is Windows/Linux-only.
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // "Report a Bug" in the taskbar menu starts the app with this argument.
+            if args.iter().any(|a| a == publik_report::ARGUMENT) {
+                return publik_report::open(app);
+            }
             show_hub(app);
         }));
     }
@@ -602,8 +610,13 @@ pub fn run() {
             publik::publik_forget_key,
             publik::publik_dismiss_first_run,
             publik::publik_dismiss_notice,
-            publik::publik_open_link
+            publik::publik_open_link,
+            publik_report::publik_report,
+            publik_report::publik_report_info,
+            publik_report::publik_report_keep,
+            publik_report::publik_report_asked
         ])
+        .on_window_event(publik_report::window_event)
         .setup(move |app| {
             if let Some(mode) = update_self_test {
                 updates::run_self_test(app.handle(), mode);
@@ -617,6 +630,9 @@ pub fn run() {
             // (Can switch to a menu-bar-only accessory app later for the Wispr look.)
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Regular);
+
+            // "Report a Bug" on the app's icon. Before the gate: a person who cannot sign in can report that.
+            publik_report::setup(app.handle())?;
 
             // Sign in with publik comes first: the gate window is the only window
             // until the person is signed in (publik::ensure_signed_in, on its own
