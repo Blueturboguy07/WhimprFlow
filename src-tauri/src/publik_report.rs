@@ -174,10 +174,12 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         if std::env::args().any(|a| a == ARGUMENT) {
             open(app);
         }
-        // SAFETY: COM is ready on the main thread (tao calls OleInitialize there).
-        if let Err(e) = unsafe { taskbar_menu() } {
-            eprintln!("[whimpr] no taskbar menu entry: {e}");
-        }
+        // On its own thread: COM is not ready on the main thread yet, and the app starts without a wait.
+        std::thread::spawn(|| {
+            if let Err(e) = unsafe { taskbar_menu() } {
+                eprintln!("[whimpr] no taskbar menu entry: {e}");
+            }
+        });
     }
     Ok(())
 }
@@ -187,12 +189,13 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
 #[cfg(target_os = "windows")]
 unsafe fn taskbar_menu() -> windows::core::Result<()> {
     use windows::core::{w, Interface, GUID, HSTRING, PROPVARIANT};
-    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
     use windows::Win32::UI::Shell::Common::{IObjectArray, IObjectCollection};
     use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, PROPERTYKEY};
     use windows::Win32::UI::Shell::{DestinationList, EnumerableObjectCollection, ICustomDestinationList, IShellLinkW, ShellLink};
     const TITLE: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xf29f85e0_4ff9_1068_ab91_08002b27b3d9), pid: 2 };
 
+    CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?; // the thread ends after this, so nothing has to undo it
     let exe = HSTRING::from(std::env::current_exe().unwrap_or_default().as_os_str());
     let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
     link.SetPath(&exe)?;
