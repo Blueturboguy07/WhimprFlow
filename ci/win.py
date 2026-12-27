@@ -42,12 +42,14 @@ def click(h, x, y, right=False):
     p = wintypes.POINT(round(x), round(y)); u.ClientToScreen(h, ctypes.byref(p)) if h else None
     u.SetCursorPos(p.x, p.y); time.sleep(.15); down, up = (8, 16) if right else (2, 4); u.mouse_event(down, 0, 0, 0, 0); time.sleep(.05); u.mouse_event(up, 0, 0, 0, 0)
 def key(vk): u.keybd_event(vk, 0, 0, 0); time.sleep(.05); u.keybd_event(vk, 0, 2, 0); time.sleep(.1)
-def page(part, no=None):
+def page(part):  # a window that is new needs a new connection
     def find():
+        global browser
         for c in browser.contexts:
             for q in c.pages:
-                if part in q.url and not (no and no in q.url): return q
-    return wait(find)
+                if (q.url.rstrip("/").endswith("tauri.localhost") if part == "hub" else part in q.url): return q
+        browser = pw.chromium.connect_over_cdp("http://127.0.0.1:9222")
+    return wait(find, 40)
 OPEN = "() => !!document.querySelector('body > publik-report:not([floating])')"
 def press(h, q, sel): b = q.locator(sel).first.bounding_box(); click(h, b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
 def start(*args):
@@ -88,7 +90,7 @@ try:
     server.reports.clear(); start(); wait(lambda: window("Sign in with publik"), 60); browser = connect(); gate = page("publikgate"); time.sleep(1)
     press(window("Sign in with publik"), gate, "a.bug"); wait(lambda: page("report.html").evaluate(OPEN)); page("report.html").keyboard.press("Escape"); wait(lambda: not window("WhimprFlow"))
     server.claimed = True; hub_w = wait(lambda: window("WhimprFlow"), 40); check("signed in: the Hub comes, the sign-in window goes", hub_w and wait(lambda: not window("Sign in with publik")))
-    hub = wait(lambda: next(q for c in browser.contexts for q in c.pages if q.url.rstrip("/").endswith("tauri.localhost") or q.url.endswith("index.html")), 20)
+    hub = page("hub")
     check("the hidden window of the page is gone", wait(lambda: len([w for w in windows() if w[1] == "WhimprFlow" and w[2] != "tray_icon_app"]) == 1), windows())
     time.sleep(3); shot("10-hub-first", hub_w); print("   first words of the Hub:", hub.locator("body").inner_text()[:200].replace("\n", " | "))
     if hub.get_by_text("Set up WhimprFlow").count():
@@ -107,7 +109,7 @@ try:
         hub.keyboard.press("Tab")
         if hub.evaluate("document.activeElement.localName") == "publik-report": break
     check("Tab reaches the button", hub.evaluate("document.activeElement.localName") == "publik-report"); shot("13-button-focus", hub_w); hub.keyboard.press("Enter"); check("Enter opens the page", wait(lambda: hub.evaluate(OPEN)))
-    time.sleep(.5); shot("14-page-empty-smallest", hub_w)
+    time.sleep(.5); shot("14-page-empty-smallest", hub_w); check("the open page does not make the window scroll", json.loads(hub.evaluate(UNDER))["scrolls"] is False)
     TEXT = "The pill shows recording, but nothing is typed.\nI expected the words in Notepad."; hub.keyboard.type(TEXT); hub.keyboard.press("Escape"); check("Escape closes the page", wait(lambda: not hub.evaluate(OPEN)))
     b = hub.locator("publik-report button.bug").bounding_box(); click(hub_w, b["x"] + 16, b["y"] + 16); check("a real mouse click opens the page, the text is still there", wait(lambda: hub.evaluate(OPEN)) and hub.locator("textarea").input_value() == TEXT)
     # A picture through the real file window of Windows
@@ -129,7 +131,7 @@ except Exception as e: import traceback; traceback.print_exc(); check('part 2 ru
 try:
     def close_hub(): u.PostMessageW(hub_w, 0x10, 0, 0); return wait(lambda: not u.IsWindowVisible(hub_w), 5)
     def opened(name): ok = wait(lambda: u.IsWindowVisible(hub_w) and hub.evaluate(OPEN), 8); check(name + ": the Hub comes back with the page", ok); time.sleep(.6); shot("2-" + name.replace(" ", "-")); hub.keyboard.press("Escape"); wait(lambda: not hub.evaluate(OPEN))
-    check("the Hub closes to the tray", close_hub()); tray = windows("tray_icon_app")[0][0]; u.SetCursorPos(500, 420); u.PostMessageW(tray, 6002, 0, 0x204); time.sleep(1.5); shot("20-tray-menu"); key(0x52); opened("tray item")
+    check("the Hub closes to the tray", close_hub()); hint = wait(lambda: window("WhimprFlow is still running"), 6); print("   hint box:", hint); u.PostMessageW(hint, 0x10, 0, 0) if hint else None; time.sleep(1); tray = windows("tray_icon_app")[0][0]; u.SetCursorPos(500, 420); u.PostMessageW(tray, 6002, 0, 0x204); time.sleep(1.5); shot("20-tray-menu"); key(0x52); opened("tray item")
     close_hub(); start("--report-a-bug"); opened("second start with --report-a-bug"); check("still one process", len(pids()) == 1)
     d = list((Path(os.environ["APPDATA"]) / r"Microsoft\Windows\Recent\CustomDestinations").glob("*.customDestinations-ms")); check("Windows holds a taskbar menu with the entry", any("--report-a-bug".encode("utf-16-le") in x.read_bytes() for x in d), len(d))
     try:
@@ -140,6 +142,6 @@ try:
     except Exception as e: check("taskbar menu by mouse", False, repr(e)); shot("22-taskbar-error")
 except Exception as e: import traceback; traceback.print_exc(); check('part 3 runs to its end', False, repr(e)[:200]); shot('error-part-3')
 try:
-    stop(); start("--report-a-bug"); hub_w = wait(lambda: window("WhimprFlow"), 60); browser = connect(); hub = wait(lambda: next(q for c in browser.contexts for q in c.pages if q.url.rstrip("/").endswith("tauri.localhost")), 20); opened("cold start with --report-a-bug")
+    stop(); start("--report-a-bug"); hub_w = wait(lambda: window("WhimprFlow"), 60); browser = connect(); hub = page("hub"); opened("cold start with --report-a-bug")
 except Exception as e: import traceback; traceback.print_exc(); check('part 4 runs to its end', False, repr(e)[:200]); shot('error-part-4')
 stop(); print("calls to the stand-in:", sorted(set(server.log))); print("FAILED:", check.bad); pw.stop(); sys.exit(1 if check.bad else 0)
