@@ -96,6 +96,7 @@ fn build_overlay(app: &tauri::AppHandle) -> tauri::Result<WebviewWindow> {
         OVERLAY_LABEL,
         WebviewUrl::App("overlay.html".into()),
     )
+    .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9222")
     .title("WhimprBar")
     // Tight window so it only catches clicks right around the pill, not a big
     // invisible box over the app behind it.
@@ -117,6 +118,7 @@ fn build_overlay(app: &tauri::AppHandle) -> tauri::Result<WebviewWindow> {
 
 fn build_hub(app: &tauri::AppHandle) -> tauri::Result<WebviewWindow> {
     WebviewWindowBuilder::new(app, HUB_LABEL, WebviewUrl::App("index.html".into()))
+        .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9222")
         .title("WhimprFlow")
         .inner_size(920.0, 640.0)
         .min_inner_size(720.0, 480.0)

@@ -109,6 +109,7 @@ pub fn open(app: &AppHandle) {
             return;
         }
         let built = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("report.html".into()))
+            .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9222")
             .title("WhimprFlow")
             .inner_size(480.0, 660.0)
             .min_inner_size(360.0, 480.0)

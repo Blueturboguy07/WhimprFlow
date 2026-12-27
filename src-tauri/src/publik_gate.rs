@@ -99,6 +99,7 @@ impl GateUi for Window {
             let url = if cfg!(windows) { format!("http://{SCHEME}.localhost/") } else { format!("{SCHEME}://localhost/") };
             let Ok(url) = tauri::Url::parse(&url) else { return };
             let built = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::CustomProtocol(url))
+                .additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9222")
                 .title(title)
                 .inner_size(460.0, 320.0)
                 .resizable(false)
