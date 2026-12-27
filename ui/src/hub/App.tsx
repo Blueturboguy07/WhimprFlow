@@ -379,7 +379,10 @@ export function App() {
 
   // The report names the pages that the person opened and the headline of an error (a fixed text, never dictated words).
   const settingUp = !(status.accessibility && status.microphone) && !entered;
-  useEffect(() => opened(settingUp ? "set up" : page), [settingUp, page]);
+  const known = status !== UNKNOWN_STATUS;
+  useEffect(() => {
+    if (known) opened(settingUp ? "set up" : page);
+  }, [known, settingUp, page]);
   useEffect(() => {
     if (lastError) PublikReport.note(lastError.headline);
   }, [lastError]);
