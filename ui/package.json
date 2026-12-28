@@ -1,13 +1,13 @@
 {
   "name": "whimprflow-ui",
   "private": true,
-  "version": "0.2.15",
+  "version": "0.2.16",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --test src/hub/*.test.ts"
+    "test": "node --test src/hub/*.test.ts src/overlay/*.test.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.3",

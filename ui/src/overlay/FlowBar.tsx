@@ -163,16 +163,11 @@ export function FlowBar() {
   const isIdle = state === "idle";
   const processing = state === "transcribing";
   const isError = state === "error";
-  const statusText =
-    state === "transcribing"
-      ? // Speech-to-text runs first, then cleanup; "Cleaning up…" was false for Raw and for the speech-to-text part
-        // (blind test r2, problem 6).
-        "Working…"
-      : isError
-        ? errorText?.headline ?? "Something's off"
-        : state === "cancelled"
-          ? "Discarded"
-          : "Done";
+  const statusText = isError
+    ? errorText?.headline ?? "Something's off"
+    : state === "cancelled"
+      ? "Discarded"
+      : "Done";
 
   // Pill dimensions per state. Error gets extra width so the specific
   // headline (e.g. "Accessibility permission needed") isn't clipped —
@@ -198,7 +193,10 @@ export function FlowBar() {
       }}
     >
       <div
-        aria-label={`WhimprFlow ${state}${isError && errorText ? `: ${errorText.detail}` : ""}`}
+        // While processing, the circle carries the label.
+        aria-label={
+          processing ? undefined : `WhimprFlow ${state}${isError && errorText ? `: ${errorText.detail}` : ""}`
+        }
         title={isError ? errorText?.detail : undefined}
         style={{
           display: "flex",
@@ -227,7 +225,10 @@ export function FlowBar() {
             <StopButton />
           </>
         ) : processing ? (
-          <span style={{ color: palette.pillTextMuted }}>{statusText}</span>
+          <>
+            <style>{spinnerCss}</style>
+            <span className="whimpr-spinner" role="img" aria-label="WhimprFlow is processing your words" />
+          </>
         ) : (
           <span style={{ color: palette.pillTextMuted }}>{statusText}</span>
         )}
@@ -237,3 +238,22 @@ export function FlowBar() {
 }
 
 const motionEase = "cubic-bezier(0.05,0.6,0.4,0.95)";
+
+// The circle shown while the words are processed: a quiet ring with a light arc. With "reduce motion"
+// it stands still and its brightness changes slowly.
+const spinnerCss = `
+.whimpr-spinner {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid ${palette.slate700};
+  border-top-color: ${palette.pillText};
+  animation: whimpr-turn 0.8s linear infinite;
+}
+@keyframes whimpr-turn { to { transform: rotate(360deg); } }
+@keyframes whimpr-glow { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  .whimpr-spinner { animation: whimpr-glow 2s ease-in-out infinite; }
+}
+`;
