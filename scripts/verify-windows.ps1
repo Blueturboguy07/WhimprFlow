@@ -26,6 +26,8 @@
 # 7. Ctrl+Shift+Space, the Hub's hands-free shortcut, starts and then stops a
 #    dictation instead of being swallowed by an empty handler; the stop, with
 #    no microphone, raises the same "No microphone found" banner.
+# 8. The card "Found a bug? Have an idea?" shows at the first start and not
+#    at the second. While it is open, the Hub behind it has no names here.
 #
 # Screenshots and logs land in -OutDir. Exit code 1 on any failure.
 #
@@ -278,6 +280,16 @@ if (FindByName 'Speech model not installed' 3) { Fail "the 'not installed' banne
 else { Pass "no 'Speech model not installed' banner" }
 
 Write-Host ""
+Write-Host "First run: where to send feedback"
+$StepTitle = 'Found a bug? Have an idea?'
+if (FindByName $StepTitle 20) { Pass "the card '$StepTitle' shows at the first start" }
+else { Fail "no card '$StepTitle' within 20 s of the first start" }
+Shot '1-feedback-step'
+Start-Sleep -Seconds 1 # the card ignores a click in its first 0.6 seconds
+if (ClickByName 'Got It') { Start-Sleep -Seconds 2 }
+if (FindByName $StepTitle 2) { Fail "the card is still there after 'Got It'" } else { Pass "'Got It' closes the card" }
+
+Write-Host ""
 Write-Host "First run: the key the Hub names"
 CheckKeyNamed 'Home' (HubNames)
 
@@ -359,6 +371,12 @@ if ($button) {
     Shot '4-installed'
     if (FindByName 'Speech model installed' 10) { Pass "the popup says 'Speech model installed'" }
     else { Fail "no 'Speech model installed' confirmation in the popup" }
+    # With the popup closed, the card had its chance: Home has its names again and the card is not there.
+    if (ClickByName 'Done') { Start-Sleep -Seconds 5 }
+    $names = HubNames
+    if (@($names -match 'Right Ctrl').Count -ge 1 -and $names -notcontains $StepTitle) { Pass "the card '$StepTitle' does not show at the second start" }
+    else { Fail "second start: Home does not name Right Ctrl, or the card shows again ($(@($names).Count) names)" }
+    Shot '5-second-start'
   } else {
     Fail "the downloaded model did not load within 300 s"
     Shot '4-timeout'

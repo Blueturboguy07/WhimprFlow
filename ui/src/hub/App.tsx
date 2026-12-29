@@ -383,6 +383,11 @@ export function App() {
   useEffect(() => {
     if (known) opened(settingUp ? "set up" : page);
   }, [known, settingUp, page]);
+  // "Found a bug? Have an idea?" shows one time for each install, on the first page after the set up. The module waits
+  // while a dialog is open; "loading" waits for the answer that can open the speech model popup.
+  const quiet = useRef(false);
+  quiet.current = known && !settingUp && asrModel.state !== "loading";
+  useEffect(() => PublikReport.step({ ready: () => quiet.current }), []);
   useEffect(() => {
     if (lastError) PublikReport.note(lastError.headline);
   }, [lastError]);
