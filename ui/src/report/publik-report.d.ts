@@ -38,15 +38,34 @@ declare global {
     errors?: boolean
     /** CSS colors; 'var(--card)' follows the theme of the app. */
     colors?: PublikReportColors | { light: PublikReportColors; dark: PublikReportColors }
-    /** Texts of the page in the language of the app. The names are in WORDS in publik-report.js. */
+    /** Texts of the page and of the step in the language of the app. The names are in WORDS in publik-report.js. */
     lang?: Record<string, string> | (() => Record<string, string>)
+    /** Where the app keeps that the person saw the onboarding step. Without it: localStorage. */
+    store?: PublikReportStore
+  }
+  interface PublikReportStore { get: () => unknown; set: (seen: true) => unknown }
+  interface PublikReportStep {
+    /** Says when the main page is quiet: a promise, or a function that the module asks again and again until it gives true. */
+    ready?: Promise<unknown> | (() => unknown)
+    /** Where the button is, as a part of the sentence "Press this button ... at any time.". Without it: "at the top right". */
+    place?: string
+    store?: PublikReportStore
+    /** For tests: shows the step also when the person saw it. */
+    force?: boolean
   }
   var PublikReport: {
     /** Returns a function that takes the button away. */
     mount(options?: PublikReportOptions): () => void
     openReport(): void
-    /** Returns true when the page was open. */
+    /** Returns true when the page or the onboarding step was open. */
     closeReport(): boolean
+    /** Shows the onboarding step one time for each install, when the main page is quiet. Returns a function that stops it. */
+    step(options?: PublikReportStep): () => void
+    /** An app that draws the step in its own first pages calls this when the person goes on. */
+    stepSeen(): Promise<void>
+    /** The texts for such an app, and the picture of the button (it takes the text color). */
+    stepWords(place?: string): { title: string; text: string; reply: string; send: string; ok: string }
+    icon(size?: number): SVGSVGElement
     /** Adds an error text that the app showed to "Messages". */
     note(text: string): void
     clean(text: unknown): string
