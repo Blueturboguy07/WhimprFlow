@@ -285,6 +285,7 @@ $StepTitle = 'Found a bug? Have an idea?'
 if (FindByName $StepTitle 20) { Pass "the card '$StepTitle' shows at the first start" }
 else { Fail "no card '$StepTitle' within 20 s of the first start" }
 Shot '1-feedback-step'
+Start-Sleep -Seconds 1 # the card ignores a click in its first 0.6 seconds
 if (ClickByName 'Got It') { Start-Sleep -Seconds 2 }
 if (FindByName $StepTitle 2) { Fail "the card is still there after 'Got It'" } else { Pass "'Got It' closes the card" }
 
