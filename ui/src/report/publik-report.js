@@ -44,7 +44,7 @@ label, .label { display: block; margin: 20px 0 8px; font-weight: 620; } label:fi
 textarea, input { display: block; width: 100%; height: 48px; margin: 0; padding: 0 14px; border: 1px solid var(--pr-line); border-radius: 12px; outline: 0; appearance: none; background: var(--pr-surface); color: var(--pr-text); font: inherit; font-size: 16px; line-height: 23px; user-select: text; -webkit-user-select: text; }
 textarea { height: 148px; padding: 12px 14px; resize: none; }
 textarea:focus, input:focus { border-color: var(--pr-text); box-shadow: 0 0 0 1px var(--pr-text); }
-::placeholder { color: var(--pr-muted); opacity: 1; }
+::placeholder { color: var(--pr-muted); opacity: 1; } @media (max-width: 400px) { ::placeholder { font-size: 14px; } } /* the mail hint fits at 320 */
 [hidden] { display: none; }
 .pics { display: flex; gap: 12px; }
 .pics span { position: relative; width: 72px; height: 96px; } canvas { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 10px; box-shadow: 0 0 0 1px var(--pr-line); }
@@ -56,14 +56,15 @@ small { display: block; margin-top: 20px; font-size: 12px; line-height: 17px; co
 h2 { font-size: 26px; line-height: 32px; font-weight: 600; } .sent p { color: var(--pr-muted); }
 footer { flex: none; padding: 12px 16px 16px; border-top: 1px solid var(--pr-line); }
 footer p { margin-bottom: 10px; color: var(--pr-warn); } footer p:empty { display: none; }
-footer button { width: 100%; height: 48px; border-radius: 24px; background: var(--pr-text); color: var(--pr-bg); font-size: 16px; font-weight: 600; }
+footer button { width: 100%; min-height: 48px; padding: 8px 16px; border-radius: 24px; text-align: center; background: var(--pr-text); color: var(--pr-bg); font-size: 16px; font-weight: 600; }
 footer button:disabled, footer button[aria-disabled=true] { opacity: .45; cursor: default; }
 @media (min-width: 560px) { dialog { width: 480px; height: fit-content; max-height: min(760px, 100% - 32px); margin: auto; border-radius: 16px; box-shadow: 0 0 0 1px var(--pr-line), 0 24px 64px rgba(0, 0, 0, .35); } }
 @media (min-width: 560px) and (max-height: 680px) { textarea { height: 92px; } .pics span, .pics .add { height: 72px; } }
 dialog.step { overflow-y: auto; text-align: center; text-wrap: balance; font-size: 15px; line-height: 21px; }
-.step main { flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; overflow: visible; padding: 28px 28px 20px; }
+.step main { flex: 1 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; overflow: visible; overflow-wrap: anywhere; padding: 28px 28px 20px; }
 .step .bug { display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; margin-bottom: 4px; } .step h2 { font-size: 22px; line-height: 28px; } .step strong { display: block; margin-top: 10px; font-weight: 620; }
-.step footer { display: flex; flex-wrap: wrap; gap: 12px; padding: 4px 16px 16px; border: 0; } .step footer button { flex: 1 1 120px; width: auto; height: auto; min-height: 48px; padding: 8px 10px; } .step footer button:first-child { background: var(--pr-surface); color: var(--pr-text); }
+.step footer { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 12px; padding: 4px 16px 16px; border: 0; background: var(--pr-bg); } .step footer button { flex: 1 1 120px; width: auto; padding: 8px 10px; } .step footer button:first-child { background: var(--pr-surface); color: var(--pr-text); }
+@media (max-width: 400px) { .step main { padding: 28px 20px 20px; } }
 @media (min-width: 560px) { dialog.step { width: 440px; } .step footer { padding: 4px 24px 24px; } }
 @media (max-height: 420px) { .step main { gap: 6px; padding: 14px 24px 10px; } .step .bug { width: 40px; height: 40px; margin: 0; } .step strong { margin-top: 6px; } .step footer { padding-bottom: 14px; } .step footer button { min-height: 44px; } }
 @media (prefers-reduced-motion: no-preference) { dialog[open] { animation: come .16s ease-out; } @keyframes come { from { transform: translateY(8px); } } }`
@@ -270,8 +271,19 @@ dialog.step { overflow-y: auto; text-align: center; text-wrap: balance; font-siz
 
   // ---- The onboarding step "Found a bug? Have an idea?". It shows one time for each install. ----
   const STEP = 'publik-feedback-step', HERE = { get: () => localStorage.getItem(STEP), set: () => localStorage.setItem(STEP, '1') }
-  let seen = false, touched = 0, stopStep = () => {}
-  for (const type of ['keydown', 'pointerdown']) globalThis.addEventListener?.(type, () => { touched = Date.now() }, true)
+  let seen = false, touched = 0, held = false, hush = false, stopStep = () => {}
+  // What the person does in the app now. The step waits for the end of a drag, and longer for a person who writes and stops to think.
+  for (const type of ['keydown', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'touchmove', 'wheel', 'dragover']) globalThis.addEventListener?.(type, e => {
+    if (type.startsWith('pointer')) { held = e.buttons > 0; if (type === 'pointermove' && !held) return }
+    touched = Date.now() + (type === 'keydown' && e.target.closest?.('input, textarea, [contenteditable]') ? 4000 : 0)
+  }, { capture: true, passive: true })
+  // While the step is open, no key is for the app. The key that closes the step can stay down: its repeats would press a button of the app.
+  globalThis.addEventListener?.('keydown', e => {
+    if (!e.repeat) hush = Boolean(card)
+    if (hush && e.repeat) e.preventDefault()
+    if (hush && (e.repeat || e.target !== card.host)) e.stopImmediatePropagation()
+  }, true)
+  globalThis.addEventListener?.('focus', () => { if (card) card.since = Date.now() }) // the click that brings the window back is not for the step
   /** The texts of the step, for an app that draws it in its own first pages. */
   function stepWords(place) {
     const w = words()
@@ -282,22 +294,36 @@ dialog.step { overflow-y: auto; text-align: center; text-wrap: balance; font-siz
     seen = true; stopStep()
     try { await (options.store ?? HERE).set(true) } catch {} // then it shows at most one time for each start
   }
-  /** Another dialog that the person sees. */
-  const covered = () => [...document.querySelectorAll('dialog[open], [role=dialog]:not([aria-modal=false]), [role=alertdialog], [aria-modal=true]')].some(e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden' && !e.closest('[aria-hidden=true], [inert]'))
+  /** False for a dialog that the app keeps in the page and hides: also with opacity 0, or beside the window. */
+  function visible(e) {
+    if (!e.getClientRects().length || getComputedStyle(e).visibility === 'hidden' || e.closest('[aria-hidden=true], [inert]')) return false
+    const b = e.getBoundingClientRect() // a frame with no size can have a dialog in it
+    if (b.width && b.height && (b.right <= 0 || b.bottom <= 0 || b.left >= innerWidth || b.top >= innerHeight)) return false
+    for (; e; e = e.parentElement) if (getComputedStyle(e).opacity === '0') return false
+    return true
+  }
+  /** Another dialog that the person sees, a video or a game. */
+  const covered = () => Boolean(document.fullscreenElement || document.pointerLockElement) || [...document.querySelectorAll('dialog[open], [role=dialog]:not([aria-modal=false]), [role=alertdialog], [aria-modal=true]')].some(visible)
   function showCard(place) {
-    const w = stepWords(place), since = Date.now(), button = (text, onclick) => el('button', { type: 'button', textContent: text, onclick })
+    // A person who writes or taps in the app when the step comes did not see it yet: the first 0.6 seconds close nothing. A click with no detail comes from a screen reader or a key.
+    const early = () => Date.now() - card.since < 600
+    const w = stepWords(place), button = (text, press) => el('button', { type: 'button', textContent: text, onclick: e => { if (!e.detail || !early()) press() } })
     const send = button(w.send, () => { stepSeen(); openReport() }), ok = button(w.ok, () => { stepSeen() })
     const dialog = el('dialog', { className: 'step', aria: { labelledby: 'title', describedby: 'text' } }, el('main', null, el('span', { className: 'bug' }, icon(BUG, 32)), el('h2', { id: 'title', textContent: w.title }),
       el('div', { id: 'text' }, el('p', { textContent: w.text }), el('strong', { textContent: w.reply }))), el('footer', null, send, ok)), host = makeHost(dialog)
-    dialog.addEventListener('keydown', e => { if (e.key === 'Tab') { e.preventDefault(); (host.shadowRoot.activeElement === ok ? send : ok).focus() } })
-    dialog.addEventListener('close', () => { if (card?.host === host) stepSeen() }) // Escape, and the back key on Android
-    dialog.addEventListener('click', e => { // outside the card, but not a click that was for the app
-      const b = dialog.getBoundingClientRect(), outside = e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom
-      if (e.target === dialog && outside && Date.now() - since > 600) stepSeen()
+    dialog.addEventListener('keydown', e => {
+      if (e.key === 'Tab') { e.preventDefault(); (host.shadowRoot.activeElement === ok ? send : ok).focus() } else if (early()) e.preventDefault()
+      if (e.key.length === 1 && e.key !== ' ') card.since = Date.now()
     })
+    for (const type of ['dragover', 'drop']) dialog.addEventListener(type, e => e.preventDefault()) // without this, a file that a person drops here replaces the window of the app
+    dialog.addEventListener('close', () => { if (card?.host === host) stepSeen() }) // Escape, and the back key on Android
+    let down = false // a press that starts in the card and ends outside marks text
+    const outside = e => { const b = dialog.getBoundingClientRect(); return e.target === dialog && (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) }
+    dialog.addEventListener('pointerdown', e => { down = outside(e) })
+    dialog.addEventListener('click', e => { if (down && outside(e) && !early()) stepSeen() })
     host.setAttribute('step', ''); paint(host, innerWidth / 2, innerHeight / 2)
-    card = { host, dialog }
-    document.body.append(host); dialog.showModal(); ok.focus()
+    card = { host, dialog, since: Date.now() }
+    document.body.append(host); dialog.showModal(); ok.focus({ preventScroll: true })
   }
   /** Shows the step when the main page was quiet for a second: no dialog, no key, no click, and `ready` says yes. Returns a function that stops it. */
   function step({ ready, place, store, force } = {}) {
@@ -305,16 +331,16 @@ dialog.step { overflow-y: auto; text-align: center; text-wrap: balance; font-siz
     if (store) options.store = store
     let on = true, quiet = 0
     const stop = () => { on = false; if (stopStep === stop && card) { const old = card; card = null; old.dialog.close(); old.host.remove() } }
+    const saw = async () => { try { seen ||= Boolean(await (options.store ?? HERE).get()) } catch {} return seen && !force }
     const free = async () => { try { return typeof ready !== 'function' || await ready() } catch { return false } }
     stopStep = stop
     ;(async () => {
-      try { seen ||= Boolean(await (options.store ?? HERE).get()) } catch {}
-      if (seen && !force) return
-      if (typeof ready !== 'function') await ready
+      if (await saw() || (typeof ready !== 'function' && await ready === false)) return
       for (; on; await new Promise(done => setTimeout(done, 300))) {
         if (card) { if (covered() || !card.host.isConnected) { card.host.remove(); card = null; quiet = 0 } continue } // a dialog of the app opened: the step comes again later
-        const now = document.body && document.visibilityState === 'visible' && !isOpen() && !covered() && Date.now() - touched > 1000 && await free()
+        const now = document.body && document.visibilityState === 'visible' && !isOpen() && !covered() && !held && Date.now() - touched > 1000 && await free()
         quiet = now ? quiet + 1 : 0
+        if (quiet === 3 && await saw()) return // the person saw it in another window of the app
         if (on && quiet > 3) showCard(place)
       }
     })().catch(() => {}) // the promise `ready` failed: no step in this start
