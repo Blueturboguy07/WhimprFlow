@@ -8,9 +8,8 @@ import { PUBLIK_FRONT } from "./publikFront";
 // adapted for a Tier-2 app where Local stays the default and the user has
 // just tapped "publik API" in the picker). Two disclosures, two paragraphs.
 // Nothing is minted until "Turn on publik API" — that tap is the consent.
-// No amount and no free offer here (owner decision, Dec 12, 2026): the card names the price rule
-// and where the charges show, nothing else.
-// No hourly-cost figure by design (R25 S17): the rate and the monthly line.
+// No amount and no free offer here (owner decision, Dec 12, 2026). No rate and no monthly figure
+// (owner decision, Dec 31, 2026): the card says that a publik plan covers the cost.
 //
 // variant "front" (publik first): the same consent, shorter, on the first screen a new person sees (Home, and the
 // setup screen on macOS): "WhimprFlow runs on publik API", no key needed, one "Connect publik" button.
@@ -98,8 +97,8 @@ export function CloudDisclosure({
         stays your default until you turn this on.
       </p>
       <p style={{ color: theme.textBody, fontSize: 13, lineHeight: 1.5, margin: "8px 0 0" }}>
-        <b>Cost.</b> Every request is priced per use at 50% of the model's published list price, from your publik balance
-        or plan. Plans begin with a 7-day free trial. You can see every charge in the app and at publikhq.com.
+        <b>Cost.</b> The AI costs money on each use. A publik plan covers it.
+        Plans begin with a 7-day free trial. You can see every charge in the app and at publikhq.com.
       </p>
       <p style={{ color: theme.textBody, fontSize: 13, lineHeight: 1.5, margin: "8px 0 0" }}>
         <b>Where your words go.</b> Your transcript — never audio — goes through publik's servers to a shared model

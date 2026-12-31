@@ -68,9 +68,8 @@ pub enum CleanupMode {
     /// Local on-device model (default — works offline, no API key).
     #[default]
     Local,
-    /// publik API — the cloud option that is already set up. Priced per use in
-    /// dollars at 50% of the model's published list price; the key is minted for
-    /// this install and lives in the OS keychain next to the user's own keys.
+    /// publik API — the cloud option that is already set up. A publik plan covers
+    /// the cost; the key is minted for this install and lives in the OS keychain next to the user's own keys.
     /// Never the default: WhimprFlow is local-first and only goes to the cloud
     /// when asked.
     Publik,

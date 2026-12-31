@@ -414,7 +414,7 @@ const _: () = assert!(
 const WALLET_REFRESH_SECS: u64 = 30;
 
 /// The one-sentence justification, shown wherever money is mentioned (CONTRACT §12).
-pub const WHY_IT_COSTS: &str = "A provider charges for every request the app makes; publik pays that bill and passes it on at half the provider's list price. Nothing is charged behind your back — usage only draws from a plan or pack you choose to buy.";
+pub const WHY_IT_COSTS: &str = "The AI costs money on each use. A publik plan covers it. Nothing is charged behind your back — usage only draws from a plan or pack you choose to buy.";
 /// The settings card's primary button while the account has no plan.
 pub const CTA_PICK_PLAN: &str = "Pick a plan";
 /// The settings card's primary button once the account is claimed.
@@ -1256,7 +1256,7 @@ mod tests {
             assert!(!lower.contains("openai") && !lower.contains("anthropic"), "provider named in: {t}");
             assert!(!lower.contains("free starter"), "pre-0059 starter promise in: {t}");
         }
-        assert!(WHY_IT_COSTS.contains("half the provider's list price"));
+        assert!(WHY_IT_COSTS.contains("A publik plan covers it."));
         assert!(WHY_IT_COSTS.contains("Nothing is charged behind your back"));
     }
 
@@ -1320,7 +1320,7 @@ mod tests {
                         assert!(!lower.contains(bad), "{}: per-token dollar figure in: {line}", f.display());
                     }
                 }
-                // No hourly-cost figure (R25 S17): the rate + "under $2 a month" only.
+                // No hourly-cost figure (R25 S17). No rate either: ui/src/hub/priceWords.test.ts.
                 assert!(!(line.contains('$') && (lower.contains("/hour") || lower.contains("per hour") || lower.contains("an hour"))), "{}: hourly cost figure in: {line}", f.display());
             }
         }
