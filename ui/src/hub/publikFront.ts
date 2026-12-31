@@ -10,7 +10,7 @@ export const PUBLIK_FRONT = {
   // the setup screen on macOS has little room: one line, then the button; the button opens the full card (cost, data)
   short: "No key needed. publik API cleans up your words before they are typed.",
   cost:
-    "Pay per use from your publik balance or plan (plans begin with a 7-day free trial). You can see every charge in the app and at publikhq.com.",
+    "Pay per use from your publik balance or plan (plans begin with a 7-day free trial).",
   data: "Your transcript (never audio) goes through publik's servers to a shared model account. publik never trains on it and does not store it.",
   button: "Connect publik",
   // This computer is already linked to a publik account (the sign-in at start): the button only turns cleanup on.

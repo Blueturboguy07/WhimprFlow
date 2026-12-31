@@ -98,7 +98,7 @@ export function CloudDisclosure({
       </p>
       <p style={{ color: theme.textBody, fontSize: 13, lineHeight: 1.5, margin: "8px 0 0" }}>
         <b>Cost.</b> The AI costs money on each use. A publik plan covers it.
-        Plans begin with a 7-day free trial. You can see every charge in the app and at publikhq.com.
+        Plans begin with a 7-day free trial.
       </p>
       <p style={{ color: theme.textBody, fontSize: 13, lineHeight: 1.5, margin: "8px 0 0" }}>
         <b>Where your words go.</b> Your transcript — never audio — goes through publik's servers to a shared model
