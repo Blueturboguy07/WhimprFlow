@@ -50,7 +50,7 @@ const MODES: { value: CleanupMode; label: string; hint: string }[] = [
   {
     value: "publik",
     label: "publik API",
-    hint: "Cloud cleanup on your publik balance or plan (plans begin with a 7-day free trial), priced per use at 50% of the model's published list price. Your transcript (never audio) goes through publik's servers to a shared model account; publik never trains on it and does not store it.",
+    hint: "Cloud cleanup on your publik balance or plan (plans begin with a 7-day free trial). Your transcript (never audio) goes through publik's servers to a shared model account; publik never trains on it and does not store it.",
   },
   {
     value: "local",
