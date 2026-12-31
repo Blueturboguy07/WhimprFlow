@@ -388,7 +388,6 @@ export interface PublikStatus {
   has_key: boolean;
   balance_micros: number | null;
   balance_label: string | null;
-  last_charge_label: string | null;
   week_label: string | null;
   claim_state: string | null;
   claim_url: string | null;
@@ -442,7 +441,6 @@ export const UNKNOWN_PUBLIK: PublikStatus = {
   has_key: false,
   balance_micros: null,
   balance_label: null,
-  last_charge_label: null,
   week_label: null,
   claim_state: null,
   claim_url: null,

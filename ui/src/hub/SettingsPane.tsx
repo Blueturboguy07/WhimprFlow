@@ -333,7 +333,6 @@ function PublikCard({
         <b>publik API</b>&nbsp;{state}
         {publik.balance_label && <span style={{ marginLeft: 8, color: theme.textMuted }}>· {publik.balance_label}</span>}
         {publik.week_label && <span style={{ marginLeft: 8, color: theme.textMuted }}>· {publik.week_label}</span>}
-        {publik.last_charge_label && <span style={{ marginLeft: 8, color: theme.textFaint }}>· {publik.last_charge_label}</span>}
       </div>
       {publik.has_key && publik.exhausted && (
         <div style={{ fontSize: 12.5, color: palette.error, marginTop: 6 }}>

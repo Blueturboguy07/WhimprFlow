@@ -157,7 +157,7 @@ pub fn transcribe(
             if id == AsrEngineId::Publik {
                 let snap = PUBLIK_ASR.lock().unwrap().as_ref().and_then(|p| p.last_balance());
                 if let Some(snap) = snap {
-                    crate::publik::set_balance_after(app, &snap, "dictation");
+                    crate::publik::set_balance_after(app, &snap);
                 }
             }
             Ok(t)
