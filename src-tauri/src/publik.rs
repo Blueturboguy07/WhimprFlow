@@ -431,9 +431,7 @@ pub struct PublikStatus {
     pub balance_micros: Option<i64>,
     /// "$0.41 left", or "Your plan: Plus" when the account has a plan.
     pub balance_label: Option<String>,
-    /// "last cleanup $0.0004"
-    pub last_charge_label: Option<String>,
-    /// "This week $1.20 of $4.62" (only with a plan budget).
+    /// "26% of your plan used" (only with a plan budget). Never an amount of use.
     pub week_label: Option<String>,
     /// `anonymous` | `claimed`, when known.
     pub claim_state: Option<String>,
@@ -553,16 +551,13 @@ pub fn adopt_keychain_key() {
 
 // ── The Settings card ────────────────────────────────────────────────────────
 
-fn set_balance_locked(s: &mut PublikStatus, micros: i64, charge: Option<i64>, what: &str) {
+fn set_balance_locked(s: &mut PublikStatus, micros: i64) {
     s.balance_micros = Some(micros);
     let label = match &s.plan_label {
         Some(plan) => format!("Your plan: {plan}"),
         None => format!("{} left", fmt_usd(micros)),
     };
     s.balance_label = Some(label);
-    if let Some(c) = charge {
-        s.last_charge_label = Some(format!("last {what} {}", fmt_usd(c)));
-    }
     if micros > 0 || s.plan_label.is_some() {
         s.exhausted = false;
     }
@@ -574,10 +569,11 @@ fn clear_exhausted_notice(s: &mut PublikStatus) {
     }
 }
 
+/// Use is a share of the plan, never an amount (owner, Dec 31 2026). The same math as
+/// `used_percent` of `GET /wallet`; no plan, no line.
 fn week_label(used: Option<i64>, budget: Option<i64>) -> Option<String> {
     match (used, budget) {
-        (Some(u), Some(b)) if b > 0 => Some(format!("This week {} of {}", fmt_usd(u), fmt_usd(b))),
-        (Some(u), _) => Some(format!("{} used this week", fmt_usd(u))),
+        (Some(u), Some(b)) if b > 0 => Some(format!("{:.0}% of your plan used", (u as f64 / b as f64 * 100.0).clamp(0.0, 100.0))),
         _ => None,
     }
 }
@@ -614,15 +610,14 @@ pub fn exhausted_notice(message: &str, claim_state: Option<&str>, link: &str) ->
 /// After a successful cleanup: the `x-publik-*` headers move the card's
 /// balance line live (`whimpr://publik`).
 pub fn set_balance_from_snapshot(app: &AppHandle, snap: &BalanceSnapshot) {
-    set_balance_after(app, snap, "cleanup");
+    set_balance_after(app, snap);
 }
 
-/// The same after any metered call; `what` names it in the "last … $0.0004" label
-/// ("cleanup", "dictation").
-pub fn set_balance_after(app: &AppHandle, snap: &BalanceSnapshot, what: &str) {
+/// The same after any metered call.
+pub fn set_balance_after(app: &AppHandle, snap: &BalanceSnapshot) {
     {
         let mut s = state().lock().unwrap();
-        set_balance_locked(&mut s, snap.balance_micros, snap.last_charge_micros, what);
+        set_balance_locked(&mut s, snap.balance_micros);
         s.exhausted = false; // the call went through: the plan or the balance covers it
         clear_exhausted_notice(&mut s);
         if snap.claim_state.is_some() {
@@ -651,7 +646,7 @@ fn emit_status(app: &AppHandle) {
 /// A `GET /wallet` answer (the gate's at start, a refresh since) → the card.
 fn apply_wallet(s: &mut PublikStatus, w: &Value) {
     s.plan_label = if w["plan"]["kind"] == "plan" { Some(w["plan"]["label"].as_str().unwrap_or("publik").to_string()) } else { None };
-    set_balance_locked(s, w["balance_micros"].as_i64().unwrap_or(0), None, "cleanup");
+    set_balance_locked(s, w["balance_micros"].as_i64().unwrap_or(0));
     s.exhausted = !has_plan(w);
     clear_exhausted_notice(s);
     s.claim_state = w["claim_state"].as_str().map(String::from);
@@ -708,7 +703,7 @@ fn refresh_wallet(force: bool) {
 fn report_exhausted(app: &AppHandle, message: &str, available_micros: i64, top_up_url: Option<String>, claim_state: Option<String>) {
     let mut s = state().lock().unwrap();
     s.plan_label = None; // a 402 means no plan covers this request
-    set_balance_locked(&mut s, available_micros, None, "cleanup");
+    set_balance_locked(&mut s, available_micros);
     s.exhausted = true;
     if claim_state.is_some() {
         s.claim_state = claim_state;
@@ -735,7 +730,6 @@ pub fn forget_key() {
     s.has_key = false;
     s.balance_micros = None;
     s.balance_label = None;
-    s.last_charge_label = None;
     s.week_label = None;
     s.plan_label = None;
     s.exhausted = false;
@@ -1115,7 +1109,7 @@ mod tests {
         {
             let mut s = state().lock().unwrap();
             s.plan_label = None;
-            set_balance_locked(&mut s, 7_000_000, Some(300), "cleanup");
+            set_balance_locked(&mut s, 7_000_000);
             assert!(!s.has_key && !s.available, "the raw state never holds the key fields");
         }
         let sent = snapshot();
@@ -1235,7 +1229,7 @@ mod tests {
         assert_eq!(s.top_up_url, None);
         assert_eq!(s.balance_label.as_deref(), Some("$0.41 left"));
         assert!(!s.exhausted);
-        assert_eq!(s.week_label.as_deref(), Some("This week $1.20 of $4.62"));
+        assert_eq!(s.week_label.as_deref(), Some("26% of your plan used"));
         apply_wallet(&mut s, &json!({ "claim_state": "claimed", "balance_micros": 0, "plan": { "kind": "plan", "label": "Plus" } }));
         assert_eq!(s.balance_label.as_deref(), Some("Your plan: Plus"));
         assert!(!s.exhausted);
@@ -1261,9 +1255,10 @@ mod tests {
     }
 
     #[test]
-    fn week_label_reads_like_the_settings_copy() {
-        assert_eq!(week_label(Some(1_200_000), Some(4_620_000)).as_deref(), Some("This week $1.20 of $4.62"));
-        assert_eq!(week_label(Some(680_000), None).as_deref(), Some("$0.68 used this week"));
+    fn use_is_a_share_of_the_plan_never_money() {
+        assert_eq!(week_label(Some(1_200_000), Some(4_620_000)).as_deref(), Some("26% of your plan used"));
+        assert_eq!(week_label(Some(9_000_000), Some(4_620_000)).as_deref(), Some("100% of your plan used"));
+        assert_eq!(week_label(Some(680_000), None), None, "no plan, no share, no amount");
         assert_eq!(week_label(None, None), None);
     }
 
