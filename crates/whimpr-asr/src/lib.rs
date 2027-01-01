@@ -25,8 +25,43 @@ impl WhisperEngine {
         params.use_gpu(false);
         let ctx = WhisperContext::new_with_params(path, params)
             .map_err(|e| anyhow::anyhow!("failed to load whisper model: {e}"))?;
+        quit::leave_before_metal_cleanup();
         Ok(Self { ctx })
     }
+}
+
+/// The app ends with this code. Call it before an exit with a code that is not 0.
+pub fn will_exit_with(code: i32) {
+    quit::CODE.store(code, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Bug fix (Dec 31, 2026: "WhimprFlow quit unexpectedly" at every quit). The app keeps its engine
+/// until the process ends, also while a dictation still runs on another thread. At the exit
+/// whisper.cpp takes its Metal device away, finds the memory of the engine still in use, and aborts
+/// (`GGML_ASSERT([rsets->data count] == 0)`). Handlers of `atexit` run last in, first out. This one
+/// is added after the model is loaded, so it runs before that cleanup and ends the process there.
+/// macOS takes all memory back. It also covers the restart after an update.
+mod quit {
+    use std::sync::atomic::AtomicI32;
+
+    pub static CODE: AtomicI32 = AtomicI32::new(0);
+
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    pub fn leave_before_metal_cleanup() {
+        extern "C" fn leave() {
+            // SAFETY: both calls are allowed in an exit handler. fflush writes what is left to write.
+            unsafe {
+                libc::fflush(std::ptr::null_mut());
+                libc::_exit(CODE.load(std::sync::atomic::Ordering::SeqCst));
+            }
+        }
+        // Each load adds one: a later model can bring a new Metal library with its own cleanup.
+        // SAFETY: `leave` has the right form and lives as long as the program.
+        unsafe { libc::atexit(leave) };
+    }
+
+    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+    pub fn leave_before_metal_cleanup() {}
 }
 
 impl AsrEngine for WhisperEngine {

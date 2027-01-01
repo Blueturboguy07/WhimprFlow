@@ -351,6 +351,7 @@ pub fn run_self_test(app: &AppHandle, mode: String) {
             other => fail(&mut report, format!("unknown mode {other:?} (version, check, install, prompt)")),
         };
         emit(&report);
+        whimpr_asr::will_exit_with(code);
         app.exit(code);
     });
 }
