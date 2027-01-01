@@ -661,10 +661,10 @@ pub fn fetch_wallet(base_url: &str, api_key: &str) -> Result<Wallet, PublikError
     parse_wallet(&v).ok_or(PublikError::Http { status, detail: "wallet body has no balance_micros".into() })
 }
 
-/// "$0.0004" / "$1.23" — micro-USD to a short dollar string for the balance line.
+/// "$0.00" / "$0.0004" / "$1.23" — micro-USD to a short dollar string for the balance line.
 pub fn fmt_usd(micros: i64) -> String {
     let d = micros as f64 / 1_000_000.0;
-    if d.abs() < 0.01 {
+    if micros != 0 && d.abs() < 0.01 {
         format!("${d:.4}")
     } else {
         format!("${d:.2}")
@@ -923,7 +923,7 @@ mod tests {
     fn fmt_usd_short_and_long() {
         assert_eq!(fmt_usd(412), "$0.0004");
         assert_eq!(fmt_usd(4_870_000), "$4.87");
-        assert_eq!(fmt_usd(0), "$0.0000");
+        assert_eq!(fmt_usd(0), "$0.00");
         assert_eq!(fmt_usd(50_000), "$0.05");
     }
 
