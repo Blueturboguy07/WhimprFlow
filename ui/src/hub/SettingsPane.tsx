@@ -336,10 +336,12 @@ function PublikCard({
       </div>
       {publik.has_key && publik.exhausted && (
         <div style={{ fontSize: 12.5, color: palette.error, marginTop: 6 }}>
-          <b>{anonymous ? "publik API needs a balance." : "publik API needs a plan or a pack."}</b>{" "}
+          <b>{anonymous ? "publik API needs a balance." : publik.week_label ? "Not enough is left in your publik plan." : "publik API needs a plan or a pack."}</b>{" "}
           {anonymous
             ? "Sign in to your publik account and pick a plan (plans begin with a 7-day free trial), or use your own key."
-            : "Your publik balance is too low. Start a plan (plans begin with a 7-day free trial), add a pack, or use your own key."}{" "}
+            : publik.week_label // only a plan has a share
+              ? "Add a pack, or use your own key."
+              : "Your publik balance is too low. Start a plan (plans begin with a 7-day free trial), add a pack, or use your own key."}{" "}
           Dictation still works — text is pasted without cleanup.
         </div>
       )}
