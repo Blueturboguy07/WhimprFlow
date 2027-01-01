@@ -5552,17 +5552,18 @@ checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 
 [[package]]
 name = "whimpr-asr"
-version = "0.2.20"
+version = "0.2.21"
 dependencies = [
  "anyhow",
  "hound",
+ "libc",
  "whimpr-core",
  "whisper-rs",
 ]
 
 [[package]]
 name = "whimpr-audio"
-version = "0.2.20"
+version = "0.2.21"
 dependencies = [
  "anyhow",
  "cpal",
@@ -5570,7 +5571,7 @@ dependencies = [
 
 [[package]]
 name = "whimpr-cleanup"
-version = "0.2.20"
+version = "0.2.21"
 dependencies = [
  "anyhow",
  "hound",
@@ -5583,7 +5584,7 @@ dependencies = [
 
 [[package]]
 name = "whimpr-core"
-version = "0.2.20"
+version = "0.2.21"
 dependencies = [
  "anyhow",
  "serde",
@@ -5596,7 +5597,7 @@ dependencies = [
 
 [[package]]
 name = "whimpr-ipc"
-version = "0.2.20"
+version = "0.2.21"
 dependencies = [
  "serde",
  "serde_json",
@@ -5605,7 +5606,7 @@ dependencies = [
 
 [[package]]
 name = "whimpr-llm-worker"
-version = "0.2.20"
+version = "0.2.21"
 dependencies = [
  "anyhow",
  "llama-cpp-2",
@@ -5616,11 +5617,11 @@ dependencies = [
 
 [[package]]
 name = "whimpr-sidecar"
-version = "0.2.20"
+version = "0.2.21"
 
 [[package]]
 name = "whimpr-tauri"
-version = "0.2.20"
+version = "0.2.21"
 dependencies = [
  "anyhow",
  "arboard",

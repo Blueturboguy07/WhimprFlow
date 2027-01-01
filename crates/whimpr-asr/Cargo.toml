@@ -20,6 +20,7 @@ hound = "3"
 # Metal library took 41 s on an Intel Mac VM (CI, Dec 12, 2026).
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 whisper-rs = { version = "0.16", features = ["metal"] }
+libc = "0.2"
 
 # No GPU feature on Windows/Linux or Intel Macs — CPU backend first, Vulkan/CUDA can follow.
 [target.'cfg(not(all(target_os = "macos", target_arch = "aarch64")))'.dependencies]

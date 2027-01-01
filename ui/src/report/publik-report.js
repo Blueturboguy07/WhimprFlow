@@ -164,10 +164,15 @@ dialog.step { overflow-y: auto; text-align: center; text-wrap: balance; font-siz
   }
   /** 0 (black) to 255 (white), or null when the color is transparent. */
   function light(color) {
-    probe ??= el('canvas', { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })
-    probe.clearRect(0, 0, 1, 1); probe.fillStyle = color; probe.fillRect(0, 0, 1, 1)
-    const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data
-    return a < 128 ? null : r * .3 + g * .59 + b * .11
+    // Nearly every color comes as rgb(). Only another form needs the canvas, and that can fail: a busy iPhone has no drawing process for it.
+    const plain = /^rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)$/.exec(color)
+    let [, r, g, b, a = 1] = plain ?? []
+    if (!plain) try {
+      probe ??= el('canvas', { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })
+      probe.clearRect(0, 0, 1, 1); probe.fillStyle = color; probe.fillRect(0, 0, 1, 1);
+      [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data; a /= 255
+    } catch { probe = null; return null }
+    return a < .5 ? null : r * .3 + g * .59 + b * .11
   }
   /** The app's own colors, or a light or dark set that fits what lies under the point (x, y). */
   function paint(host, x, y) {
